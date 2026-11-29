@@ -1,5 +1,5 @@
 // Ringkeeper Connect's own tools (a Google account): the tick boxes, the sign-in
-// straight with the vendor through our registered app, and renewing it.
+// straight with the vendor through the user's own app, and renewing it.
 import fs from "node:fs";
 import http from "node:http";
 import { createHash } from "node:crypto";
@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ACCESS_SETTING, CatalogInputError, buildConnection, findService, validateCatalog, type Catalog } from "../packages/catalog/src/index.js";
 import { CatalogActions } from "../apps/desktop/src/main/catalog.js";
-import { registeredApps } from "../apps/desktop/src/main/registered-apps.js";
+import { googleApp, microsoftApp } from "../apps/desktop/src/main/registered-apps.js";
 import { NeedsSignInError, directAccessToken, signInDirect, type OAuthState, type OAuthStateStore, type RegisteredApp } from "../packages/gateway/src/oauth.js";
 import { ClientStore, secretOAuthStore } from "../packages/gateway/src/store/client-store.js";
 import { SecretStore, type Cipher } from "../packages/gateway/src/store/secrets.js";
@@ -65,7 +65,7 @@ async function fakeVendor() {
   cleanups.push(() => new Promise<void>((r) => server.close(() => r())));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const app: RegisteredApp = {
-    ...registeredApps({ RINGKEEPER_GOOGLE_CLIENT_ID: "g-id", RINGKEEPER_GOOGLE_CLIENT_SECRET: "g-secret" }, {}).google!,
+    ...googleApp("google:agency", "g-id", "g-secret"),
     authorizationEndpoint: `${base}/auth`,
     tokenEndpoint: `${base}/token`,
   };
@@ -184,7 +184,7 @@ describe("signing in straight with Google through our app", () => {
 
   it("Microsoft repeats the permissions when renewing", async () => {
     const vendor = await fakeVendor();
-    const ms = { ...registeredApps({ RINGKEEPER_MICROSOFT_CLIENT_ID: "ms-id" }, {}).microsoft!, tokenEndpoint: vendor.app.tokenEndpoint };
+    const ms = { ...microsoftApp("microsoft:agency", "ms-id"), tokenEndpoint: vendor.app.tokenEndpoint };
     const store = memoryStore();
     store.save("k", { tokens: { access_token: "a", refresh_token: "refresh-1", expires_in: 60, token_type: "Bearer" }, obtainedAt: 0 });
     await directAccessToken(store, "k", ms, "offline_access Mail.Read", undefined, 10_000);
@@ -209,25 +209,27 @@ describe("adding a Google account for a client", () => {
       showSignInLink: () => {},
       onChange: () => {},
       apps,
+      // As "Your own apps" lists them: each app here is one of the user's own.
+      ownApps: () => Object.keys(apps).map((id) => ({ id, vendor: id.split(":")[0]!, name: "Agency" })),
     });
     return { store, actions, restarted, oauthStore };
   }
 
-  it("isn't offered by a build without our Google app", () => {
+  it("isn't offered until there's a Google app of your own", () => {
     const { actions } = setup({});
     expect(actions.services().find((s) => s.id === "google")!.options[0]).toMatchObject({ unavailable: true });
   });
 
-  it("adds the connection, signs in through our app, and then runs with a fresh token", async () => {
+  it("adds the connection, signs in through the user's own app, and then runs with a fresh token", async () => {
     const vendor = await fakeVendor();
     // The sign-in goes to the vendor through the browser; with the fake vendor, the "browser" answers by itself.
     const opened: string[] = [];
-    const { store, actions, restarted, oauthStore } = setup({ google: vendor.app }, vendor.browser(opened));
+    const { store, actions, restarted, oauthStore } = setup({ "google:agency": vendor.app }, vendor.browser(opened));
     const acme = store.addClient("Acme");
     const added = actions.add(acme.id, "google", "signin", {}, "Google", ["mail_read", "calendar_write"]);
     expect(added.needsSignIn).toBe(true);
     const before = store.toGatewayConfig().clients[0]!.connections[0]!;
-    expect(before).toMatchObject({ kind: "local", command: "ringkeeper-tools", args: ["google"], needsSignIn: true, oauth: { app: "google", scope: `openid email ${G}gmail.readonly ${G}calendar.events` } });
+    expect(before).toMatchObject({ kind: "local", command: "ringkeeper-tools", args: ["google"], needsSignIn: true, oauth: { app: "google:agency", scope: `openid email ${G}gmail.readonly ${G}calendar.events` } });
     expect(before.kind === "local" && before.env).toEqual({ [ACCESS_SETTING]: "mail_read,calendar_write" });
 
     await actions.signIn(acme.id, added.connectionId);
@@ -277,8 +279,8 @@ describe("the Microsoft 365 tool in the catalog", () => {
     expect(chosen.scope).toBe("openid profile email offline_access User.Read Mail.Send Files.ReadWrite.All Sites.Read.All");
   });
 
-  it("isn't offered by a build without our Microsoft app", () => {
-    expect(registeredApps({}, {})).toEqual({});
-    expect(registeredApps({ RINGKEEPER_MICROSOFT_CLIENT_ID: "m-id" }, {}).microsoft).toMatchObject({ clientId: "m-id", scopeOnRefresh: true });
+  it("signs in through a Microsoft app of your own, which repeats the permissions when renewing", () => {
+    // Not offered without one: test/own-apps.test.ts.
+    expect(microsoftApp("microsoft:agency", "m-id")).toMatchObject({ clientId: "m-id", scopeOnRefresh: true });
   });
 });

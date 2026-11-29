@@ -332,3 +332,57 @@ describe("turning answers into a connection", () => {
     expect(validateCatalog(bad)).toEqual(["x/o: secret {{S}} in the command or arguments", "x/o: ${NOT_A_SETTING} isn't one of its settings"]);
   });
 });
+
+// docs/SPEC.md, "Google and Microsoft OAuth": Ringkeeper Connect never ships a Google or Microsoft
+// app of its own. Their tools sign in only through the user's own app, so the catalog must never
+// carry a client ID or secret for them.
+describe("Google and Microsoft entries", () => {
+  const GOOGLE_HOSTS = /google|gmail|youtube|googleapis/i;
+  const MICROSOFT_HOSTS = /microsoft|outlook|office|onedrive|sharepoint|live\.com|graph\.microsoft|azure/i;
+  /** A Google client ID, a Google client secret, or a Microsoft application (client) ID. */
+  const BUNDLED_ID = /\d+-[a-z0-9_]+\.apps\.googleusercontent\.com|GOCSPX-|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+  /** Keys that would hand the sign-in a client ID or secret of ours. */
+  const ID_KEYS = /^(client_?id|client_?secret|app_?id|app_?secret|oauth_?client|tenant)$/i;
+
+  const vendorOf = (s: (typeof catalog.services)[number]) =>
+    s.options.some((o) => o.app === "google") || GOOGLE_HOSTS.test(`${s.id} ${s.name}`) || s.options.some((o) => o.kind === "remote" && GOOGLE_HOSTS.test(o.url))
+      ? "google"
+      : s.options.some((o) => o.app === "microsoft") || MICROSOFT_HOSTS.test(`${s.id} ${s.name}`) || s.options.some((o) => o.kind === "remote" && MICROSOFT_HOSTS.test(o.url))
+        ? "microsoft"
+        : undefined;
+
+  /** Every key and value in an entry, however deep. */
+  function* walk(value: unknown, key = ""): Generator<[string, unknown]> {
+    yield [key, value];
+    if (Array.isArray(value)) for (const v of value) yield* walk(v, key);
+    else if (value && typeof value === "object") for (const [k, v] of Object.entries(value)) yield* walk(v, k);
+  }
+
+  it("are recognised (the Google account and Microsoft 365)", () => {
+    const found = catalog.services.filter((s) => vendorOf(s)).map((s) => `${s.id}:${vendorOf(s)}`);
+    expect(found).toEqual(expect.arrayContaining(["google:google", "microsoft:microsoft"]));
+  });
+
+  it("carry no bundled client ID or secret", () => {
+    const problems: string[] = [];
+    for (const s of catalog.services.filter((s) => vendorOf(s))) {
+      for (const [key, value] of walk(s)) {
+        if (ID_KEYS.test(key)) problems.push(`${s.id}: has "${key}"`);
+        if (typeof value === "string" && BUNDLED_ID.test(value)) problems.push(`${s.id}: "${value.slice(0, 60)}" looks like a client ID or secret`);
+      }
+      for (const o of s.options) {
+        // A sign-in names the vendor ("google", "microsoft"), resolved to one of the user's own apps; never an app spelled out here.
+        if (o.app !== undefined && typeof o.app !== "string") problems.push(`${s.id}/${o.id}: spells out its own app`);
+        if (o.app !== undefined && o.app !== vendorOf(s)) problems.push(`${s.id}/${o.id}: signs in through "${o.app}"`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it("the check catches a bundled client ID", () => {
+    const google = catalog.services.find((s) => s.id === "google")!;
+    const leaky = { ...google, options: [{ ...google.options[0]!, clientId: "123456789012-abcdefg.apps.googleusercontent.com" }] };
+    const hits = [...walk(leaky)].filter(([k, v]) => ID_KEYS.test(k) || (typeof v === "string" && BUNDLED_ID.test(v)));
+    expect(hits.length).toBeGreaterThan(0);
+  });
+});

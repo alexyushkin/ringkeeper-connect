@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { CatalogActionError, CatalogActions } from "../apps/desktop/src/main/catalog.js";
-import { registeredApps } from "../apps/desktop/src/main/registered-apps.js";
+import { googleApp, microsoftApp } from "../apps/desktop/src/main/registered-apps.js";
 import { ClientStore, oauthKey, secretOAuthStore } from "../packages/gateway/src/store/client-store.js";
 import { SecretStore, type Cipher } from "../packages/gateway/src/store/secrets.js";
 
@@ -33,7 +33,15 @@ function setup() {
     openExternal: () => {},
     showSignInLink: () => {},
     onChange: () => {},
-    apps: registeredApps({ RINGKEEPER_GOOGLE_CLIENT_ID: "ours.apps.googleusercontent.com", RINGKEEPER_MICROSOFT_CLIENT_ID: "11111111-2222-3333-4444-555555555555" }, {}),
+    // The user's own apps (there's no Ringkeeper Connect app for Google or Microsoft).
+    apps: {
+      "google:agency": googleApp("google:agency", "123-agency.apps.googleusercontent.com", "agency-secret"),
+      "microsoft:agency": microsoftApp("microsoft:agency", "11111111-2222-3333-4444-555555555555"),
+    },
+    ownApps: () => [
+      { id: "google:agency", vendor: "google", name: "Agency" },
+      { id: "microsoft:agency", vendor: "microsoft", name: "Agency" },
+    ],
   });
   const acme = store.addClient("Acme");
   const { connectionId } = actions.add(acme.id, "google", "signin", {}, "Google account 2", ["mail_read", "calendar_read"]);
@@ -49,7 +57,7 @@ describe("editing a built-in tool", () => {
     const t = setup();
     const before = t.view();
     expect(t.actions.editBuiltIn(t.acme.id, t.connectionId, "  Acme Gmail  ")).toEqual({ needsSignIn: false });
-    expect(t.view()).toMatchObject({ name: "Acme Gmail", signedIn: true, oauthApp: "google", scope: before.scope });
+    expect(t.view()).toMatchObject({ name: "Acme Gmail", signedIn: true, oauthApp: "google:agency", scope: before.scope });
     expect(t.ticks()).toBe("mail_read,calendar_read");
     expect(t.restarted).toEqual([t.connectionId]);
   });

@@ -162,7 +162,7 @@ export class CatalogActions {
       /** Tells the window the sign-in address, for the "copy link" fallback. */
       showSignInLink: (url: string) => void;
       onChange: () => void;
-      /** The registered apps sign-ins can use, by id: Ringkeeper Connect's (Google, Microsoft) and the user's own. */
+      /** The apps sign-ins can use, by id: the user's own (Ringkeeper Connect ships none). */
       apps?: Record<string, RegisteredApp>;
       /** The user's own apps, by name (see own-apps.ts). */
       ownApps?: () => Array<{ id: string; vendor: string; name: string }>;
@@ -171,16 +171,13 @@ export class CatalogActions {
     },
   ) {}
 
-  /** The apps a sign-in with this vendor can go through: ours first, then the user's own. */
+  /** The apps a sign-in with this vendor can go through: only the user's own, never one of Ringkeeper Connect's. */
   private signInApps(vendor: string): Array<{ id: string; name: string }> {
     const apps = this.deps.apps ?? {};
-    const label = vendorName(vendor);
-    const ours = apps[vendor] ? [{ id: vendor, name: `Ringkeeper Connect's ${label} app` }] : [];
-    const own = (this.deps.ownApps?.() ?? []).filter((a) => a.vendor === vendor && apps[a.id]).map((a) => ({ id: a.id, name: a.name }));
-    return [...ours, ...own];
+    return (this.deps.ownApps?.() ?? []).filter((a) => a.vendor === vendor && apps[a.id]).map((a) => ({ id: a.id, name: a.name }));
   }
 
-  /** The catalog, with options that need a registered app this build doesn't have (and the user hasn't added) marked unavailable. */
+  /** The catalog, with options that sign in through an app of the user's own marked unavailable until they've added one. */
   services(): CatalogService[] {
     return catalog.services.map((s) => ({
       ...s,
@@ -199,7 +196,7 @@ export class CatalogActions {
     answers: Record<string, string>,
     name?: string,
     access?: string[],
-    /** Which app it signs in through (ours, or one of the user's own); the first offered when left out. */
+    /** Which app it signs in through (one of the user's own); the first offered when left out. */
     appId?: string,
     /** When the pasted key stops working, from its check (kept so the tool can warn a week ahead). */
     keyExpires?: string | null,
@@ -225,7 +222,7 @@ export class CatalogActions {
               ? 'Meta Ads signs in through your own Meta app. Set one up under "Your own apps" first.'
               : vendor === "hubspot" || vendor === "asana"
                 ? `${vendorName(vendor)} signs in through your own ${vendorName(vendor)} app. Set one up under "Your own apps" first.`
-                : `Signing in needs Ringkeeper Connect's own ${vendorName(vendor)} sign-in, which isn't in this version yet.`,
+                : `This signs in through a ${vendorName(vendor)} app of your own. Set one up under "Your own apps" first: it's free, and the steps are there.`,
         );
       input = { ...input, oauthApp: chosen };
     }
@@ -462,7 +459,9 @@ export class CatalogActions {
       );
     if (conn.oauthApp && !app)
       throw new CatalogActionError(
-        `Signing in to ${conn.name} needs a newer version of Ringkeeper Connect. Update it, then try again.`,
+        conn.oauthApp === "google" || conn.oauthApp === "microsoft"
+          ? `${conn.name} for ${client.name} signs in through a ${vendorName(conn.oauthApp)} app of your own now. Set one up under "Your own apps", then remove this tool and add it again.`
+          : `Signing in to ${conn.name} needs a newer version of Ringkeeper Connect. Update it, then try again.`,
       );
     this.signingIn?.abort();
     const ctrl = new AbortController();

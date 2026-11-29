@@ -11,7 +11,6 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { CatalogActions } from "../apps/desktop/src/main/catalog.js";
 import { OwnApps, OwnAppsError } from "../apps/desktop/src/main/own-apps.js";
-import { registeredApps } from "../apps/desktop/src/main/registered-apps.js";
 import { directAccessToken, type RegisteredApp } from "../packages/gateway/src/oauth.js";
 import { ClientStore, ownAppSecretKey, secretOAuthStore } from "../packages/gateway/src/store/client-store.js";
 import { SecretStore, type Cipher } from "../packages/gateway/src/store/secrets.js";
@@ -213,8 +212,7 @@ describe("your own Google apps", () => {
     expect(again["google:ours"]).toMatchObject({ clientId: CLIENT_ID, clientSecret: SECRET });
   });
 
-  it("is offered when a Google account is added, after Ringkeeper Connect's own app", async () => {
-    const ours = registeredApps({ RINGKEEPER_GOOGLE_CLIENT_ID: "ours.apps.googleusercontent.com" }, {});
+  it("is the only way a Google account is offered, never a Ringkeeper Connect app", async () => {
     const without = await setup();
     expect(without.actions.services().find((s) => s.id === "google")!.options[0]).toMatchObject({ unavailable: true });
     await without.own.add({ name: "Agency", clientId: CLIENT_ID, clientSecret: SECRET });
@@ -224,17 +222,17 @@ describe("your own Google apps", () => {
     // Microsoft isn't offered through a Google app.
     expect(without.actions.services().find((s) => s.id === "microsoft")!.options[0]).toMatchObject({ unavailable: true });
 
-    const both = await setup(ours);
-    await both.own.add({ name: "Agency", clientId: CLIENT_ID, clientSecret: SECRET });
-    expect(both.actions.services().find((s) => s.id === "google")!.options[0]!.signInApps).toEqual([
-      { id: "google", name: "Ringkeeper Connect's Google app" },
-      { id: "google:agency", name: "Agency" },
-    ]);
+    // Even with a bare "google" app among the sign-in apps (as a Ringkeeper Connect app would be), only
+    // the user's own are offered.
+    const stray = await setup({ google: { id: "google", clientId: "stray.apps.googleusercontent.com" } });
+    expect(stray.actions.services().find((s) => s.id === "google")!.options[0]).toMatchObject({ unavailable: true });
+    await stray.own.add({ name: "Agency", clientId: CLIENT_ID, clientSecret: SECRET });
+    expect(stray.actions.services().find((s) => s.id === "google")!.options[0]!.signInApps).toEqual([{ id: "google:agency", name: "Agency" }]);
   });
 
   it("signs a Google account in through the chosen app, renews through it, and won't drop an app in use", async () => {
     const opened: string[] = [];
-    const t = await setup(registeredApps({ RINGKEEPER_GOOGLE_CLIENT_ID: "ours.apps.googleusercontent.com" }, {}), (url) => t.google.browser(opened)(url));
+    const t = await setup({}, (url) => t.google.browser(opened)(url));
     await t.own.add({ name: "Agency", clientId: CLIENT_ID, clientSecret: SECRET });
     const acme = t.store.addClient("Acme");
     expect(() => t.actions.add(acme.id, "google", "signin", {}, "Google", ["mail_read"], "google:gone")).toThrow(/isn't set up anymore/);
@@ -315,7 +313,7 @@ describe("your own Microsoft apps", () => {
     expect(await errorOf(offline.add({ vendor: "microsoft", name: "Y", clientId: "88888888-1234-5678-9abc-1a2b3c4d5e6f" }))).toMatch(/Couldn't reach Microsoft to check this app/);
   });
 
-  it("is offered on the Microsoft 365 tile after Ringkeeper Connect's own app, and not on Google's", async () => {
+  it("is the only way the Microsoft 365 tile is offered, and not on Google's", async () => {
     const without = await setup();
     await without.own.add({ vendor: "microsoft", name: "Agency", clientId: MS_ID });
     const tile = (id: string) => without.actions.services().find((s) => s.id === id)!.options[0]!;
@@ -323,12 +321,8 @@ describe("your own Microsoft apps", () => {
     expect(tile("microsoft").signInApps).toEqual([{ id: "microsoft:agency", name: "Agency" }]);
     expect(tile("google")).toMatchObject({ unavailable: true });
 
-    const both = await setup(registeredApps({ RINGKEEPER_MICROSOFT_CLIENT_ID: "11111111-2222-3333-4444-555555555555" }, {}));
-    await both.own.add({ vendor: "microsoft", name: "Agency", clientId: MS_ID });
-    expect(both.actions.services().find((s) => s.id === "microsoft")!.options[0]!.signInApps).toEqual([
-      { id: "microsoft", name: "Ringkeeper Connect's Microsoft app" },
-      { id: "microsoft:agency", name: "Agency" },
-    ]);
+    const stray = await setup({ microsoft: { id: "microsoft", clientId: "11111111-2222-3333-4444-555555555555" } });
+    expect(stray.actions.services().find((s) => s.id === "microsoft")!.options[0]).toMatchObject({ unavailable: true });
   });
 
   it("signs a Microsoft account in through the chosen app, renews through it, and won't move an app in use", async () => {

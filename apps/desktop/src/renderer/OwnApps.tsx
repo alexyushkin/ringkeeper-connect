@@ -17,10 +17,6 @@ type Run = <T>(p: Promise<Result<T>>) => Promise<{ value: T } | null>;
 type Vendor = OwnAppView["vendor"];
 const api = () => window.ringkeeper;
 
-/** Google's limit for an app it hasn't checked, over the app's whole life. */
-const ACCOUNT_CAP = 100;
-const HOMEPAGE = "https://yushkin.us/ringkeeper-connect";
-const PRIVACY = "https://yushkin.us/ringkeeper-connect/privacy";
 const LABEL: Record<Vendor, string> = VENDOR_LABEL;
 /** HubSpot and Asana: apps for their own MCP servers, which sign in through the https page and aren't checked before the first sign-in. */
 const mcpVendor = (v: Vendor) => v === "hubspot" || v === "asana";
@@ -97,14 +93,14 @@ export function OwnApps(props: { run: Run; onDone: () => void; doneLabel?: strin
       <h2>{props.vendor ? `Your own ${LABEL[props.vendor]} apps` : "Your own apps"}</h2>
       {vendors.includes("google") && (
         <p className="muted small">
-          Google account tools sign in through Ringkeeper Connect's own Google app. Use one in your own Google Cloud project instead when you'll connect more than {ACCOUNT_CAP}{" "}
-          Google accounts (Google's limit for an app it hasn't checked), or to show your agency's name on Google's sign-in page.
+          Google account tools sign in through a Google app of your own, in your Google Cloud project (or a client's). Ringkeeper Connect has no Google app of its own, so your
+          clients' mail and files only go through an app you control.
         </p>
       )}
       {vendors.includes("microsoft") && (
         <p className="muted small">
-          Microsoft 365 tools sign in through Ringkeeper Connect's own Microsoft app. Use one in your own Microsoft Entra directory (or a client's) when a client's IT admin only
-          approves apps they know, or to show your agency's name on Microsoft's sign-in page.
+          Microsoft 365 tools sign in through a Microsoft app of your own, in your Microsoft Entra directory (or a client's). Ringkeeper Connect has no Microsoft app of its
+          own, so your clients' mail and files only go through an app you control.
         </p>
       )}
       {vendors.includes("meta") && (
@@ -329,12 +325,13 @@ function GoogleSteps(props: { scopes: string[]; run: Run }) {
           .
         </li>
         <li>
-          Open <Link path="/auth/branding">Branding</Link> and click Get started: an app name (your agency's), your email as support email, Audience: External, your email as
-          contact, agree, Create. Then fill in the home page ({HOMEPAGE} or your own), the privacy policy ({PRIVACY} or your own) and the authorized domain of those pages, and
-          Save.
+          Open <Link path="/auth/branding">Branding</Link> and click Get started: an app name (your agency's) and your email as support email. Audience:{" "}
+          <strong>Internal</strong> when the accounts you'll connect are all in one company's Google Workspace (make the project while signed in to that Workspace), or{" "}
+          <strong>External</strong> for personal Gmail accounts. Then your email as contact, agree, Create.
         </li>
         <li>
-          Open <Link path="/auth/audience">Audience</Link> and click Publish app. Left in "Testing", Google signs every account out after 7 days.
+          External only: open <Link path="/auth/audience">Audience</Link>, leave the app in Testing (don't publish it), and add each Gmail account you'll connect under Test
+          users.
         </li>
         <li>
           Open <Link path="/auth/scopes">Data access</Link>, Add or remove scopes, paste these into "Manually add scopes", Add to table, Update, Save:
@@ -346,14 +343,14 @@ function GoogleSteps(props: { scopes: string[]; run: Run }) {
         <li>Paste both below.</li>
       </ol>
       <div className="notice info small">
-        Your app stays "unverified": each account you sign in sees "Google hasn't verified this app". Click Advanced, then Go to (your app's name). It's your own app, so that's
-        expected. Google allows an unverified app up to {ACCOUNT_CAP} accounts over its whole life.
+        Internal: accounts in that Workspace sign in with no warning and stay signed in. External: each account sees "Google hasn't verified this app" (click Continue: it's
+        your own app), and Google signs it out every 7 days, so Ringkeeper Connect asks you to sign in again.
       </div>
     </details>
   );
 }
 
-/** How to register a Microsoft app in an Entra directory (as Ringkeeper Connect's own is), and what to expect of it. */
+/** How to register a Microsoft app in an Entra directory, and what to expect of it. */
 function MicrosoftSteps(props: { scopes: string[]; run: Run }) {
   return (
     <details className="own-app-steps">
@@ -379,7 +376,7 @@ function MicrosoftSteps(props: { scopes: string[]; run: Run }) {
           organization:
           <Scopes scopes={props.scopes} />
         </li>
-        <li>No client secret is needed: like Ringkeeper Connect's own, this app runs on your computer. Copy the Application (client) ID from the Overview page and paste it below.</li>
+        <li>No client secret is needed: this app runs on your computer. Copy the Application (client) ID from the Overview page and paste it below.</li>
       </ol>
       <div className="notice info small">
         A client's IT admin may have to approve your app once before their accounts can sign in (Microsoft says "Need admin approval"). Personal Microsoft accounts sign in

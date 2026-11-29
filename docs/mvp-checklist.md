@@ -69,29 +69,31 @@ with a key. Upwork's registration address looks like its sign-up page, so check 
 - **Fixtures:** replace the documented shapes in `test/fixtures/more-hosts.ts` with copies of real
   files (keys removed) as you check each app.
 
-## 4. Google (after the registration in docs/registered-apps.md)
+## 4. Google (through your own Google app: section 6 first)
 
-Needs a build made after the Google IDs are in the repository's Actions settings (before that, the
-Google account tile says its sign-in isn't in this version yet). With the published app:
+There's no Ringkeeper Connect Google app (docs/SPEC.md, "Google and Microsoft OAuth"): set up your
+own first. Without one, the Google account tile says it signs in through an app of your own and
+offers "Set up your own Google app".
 
-1. Add a tool > Google account, tick what it may do, Continue, and sign in with Google. Expect
-   Google's "unverified app" warning: Advanced > Go to Ringkeeper Connect.
+1. Add a tool > Google account, tick what it may do, Continue, and sign in with Google. An
+   External app in Testing shows Google's "hasn't verified this app" warning: Continue.
 2. The tool shows Ready. In an AI app, list the client's tools and run a reading one (search
    mail, list files, read a sheet).
 3. Only the ticked things are offered: with "Read mail" but not "Send mail", there's no tool that
    sends mail.
 4. A second client with a different Google account (Google lets you pick one at sign-in): its tools
    see only that account.
-5. Over an hour later, it still works (the app renews Google's one-hour access by itself), and a
-   week later too, without signing in again (the app is published, not in testing).
+5. Over an hour later, it still works (the app renews Google's one-hour access by itself). With an
+   Internal app, a week later too, without signing in again. With an External app in Testing,
+   after 7 days the tool asks you to sign in again, in plain words.
 6. **Edit** on the Google account: rename it, and untick something: it keeps working with no new
    sign-in, and the AI no longer offers those actions. Tick something new: Save says you'll sign in
    again, and the row shows Sign in. (The same goes for a Microsoft 365 account.)
 
-## 5. Microsoft 365 (after the registration in docs/registered-apps.md)
+## 5. Microsoft 365 (through your own Microsoft app: section 7 first)
 
-Needs a build made after `RINGKEEPER_MICROSOFT_CLIENT_ID` is in the repository's Actions settings
-(before that, the Microsoft 365 tile says its sign-in isn't in this version yet).
+There's no Ringkeeper Connect Microsoft app: set up your own first. Without one, the Microsoft 365
+tile says it signs in through an app of your own and offers "Set up your own Microsoft app".
 
 1. Add a tool > Microsoft 365, tick what it may do, Continue, and sign in with Microsoft. Try a
    work account and a personal one (outlook.com).
@@ -106,22 +108,24 @@ Needs a build made after `RINGKEEPER_MICROSOFT_CLIENT_ID` is in the repository's
 
 ## 6. Your own Google app
 
-Works in any build, including one without Ringkeeper Connect's Google app.
+The only way a Google account signs in.
 
 1. Sidebar > **Your own apps** > Add a Google app. Follow "How to create one" (the links open
    the right Google Cloud pages), paste the client ID and secret, Save. A wrong secret is refused
    before saving ("Google didn't accept this client ID and secret").
-2. Add a tool > Google account: "Sign in through" lists Ringkeeper Connect's app (when the build
-   has it) and yours. Choose yours, Continue: Google's sign-in page shows your app's name.
+2. Add a tool > Google account, Continue: Google's sign-in page shows your app's name. With two
+   Google apps of your own, "Sign in through" lists both.
 3. The tool works as in section 4, and still works over an hour later (renewed through your app).
 4. Your app can't be removed while a tool signs in through it (the list says which); a new secret
    for the same client can be pasted under Edit.
-5. A build without our Google app: the Google account tile offers "Set up your own Google app"
-   instead of only saying it isn't available.
+5. With no Google app of your own, the Google account tile offers "Set up your own Google app".
+6. A Workspace account through an Internal app: no warning at sign-in, and still signed in after a
+   week. A personal Gmail account through an External app in Testing: listed as a test user first,
+   and asked to sign in again after 7 days.
 
 ## 7. Your own Microsoft app
 
-Works in any build, including one without Ringkeeper Connect's Microsoft app. You need a work
+The only way Microsoft 365 signs in. You need a work
 Microsoft account to register the app in Microsoft Entra (free).
 
 1. Sidebar > **Your own apps** > Add a Microsoft app. Follow "How to create
@@ -182,7 +186,7 @@ themselves.
 
 ## 10. Google Ads in a Google account
 
-Needs the Google Ads API turned on in the Google app's Cloud project (docs/registered-apps.md).
+Needs the Google Ads API turned on in your Google app's Cloud project (docs/registered-apps.md).
 
 1. Edit an existing Google account > tick **Google Ads: reports** > Save > Sign in. Google asks
    only for Google Ads (not Gmail and the rest again), and mail still works afterwards.

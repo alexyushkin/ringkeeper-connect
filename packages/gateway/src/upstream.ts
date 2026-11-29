@@ -103,11 +103,14 @@ export class Upstream {
       this.status = "needs_key";
       this.error = `${conn.name} for ${owner.name} needs ${conn.missingKeys.join(" and ")}. Add it in Ringkeeper Connect under ${owner.name} > ${conn.name}.`;
     } else if (conn.oauth?.app && !env.apps?.[conn.oauth.app]) {
-      // Needs a registered app this version of Ringkeeper Connect doesn't have, or one of the user's own that's gone.
+      // One of the user's own apps that's gone, a Ringkeeper Connect app for Google or Microsoft
+      // (there's none any more: docs/SPEC.md), or an app this version doesn't know yet.
       this.status = "needs_signin";
       this.error = conn.oauth.app.includes(":")
         ? `${conn.name} for ${owner.name} signs in through a ${vendorName(conn.oauth.app)} app that isn't set up on this computer anymore. Add it again under "Your own apps" in Ringkeeper Connect.`
-        : `${conn.name} for ${owner.name} needs a newer version of Ringkeeper Connect. Update it, then sign in under ${owner.name} > ${conn.name}.`;
+        : conn.oauth.app === "google" || conn.oauth.app === "microsoft"
+          ? `${conn.name} for ${owner.name} signs in through a ${vendorName(conn.oauth.app)} app of your own now. In Ringkeeper Connect, set one up under "Your own apps", then remove this tool and add it again.`
+          : `${conn.name} for ${owner.name} needs a newer version of Ringkeeper Connect. Update it, then sign in under ${owner.name} > ${conn.name}.`;
     } else if (conn.needsSignIn) {
       this.status = "needs_signin";
       this.error = this.signInMessage(false);
