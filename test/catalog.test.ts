@@ -29,7 +29,7 @@ describe("the catalog data", () => {
   it("puts every tool in a known group, and marks the ones not yet tried with a real sign-in as Beta", () => {
     for (const s of catalog.services) expect(GROUPS, s.id).toContain(s.group);
     const proven = catalog.services.filter((s) => !s.beta).map((s) => s.id).sort();
-    expect(proven).toEqual(["airtable", "calcom", "elevenlabs", "github", "n8n", "neon", "netlify", "notion", "stripe", "supabase", "twilio", "upwork"]);
+    expect(proven).toEqual(["airtable", "calcom", "elevenlabs", "github", "n8n", "namecheap", "neon", "netlify", "notion", "stripe", "supabase", "twilio", "upwork"]);
   });
 
   it("uses only https vendor servers that sign in by themselves, or keys, or the client's own address", () => {
@@ -284,7 +284,9 @@ describe("turning answers into a connection", () => {
       expect(() => buildConnection("namecheap", "key", { NAMECHEAP_API_USER: "u", NAMECHEAP_API_KEY: "k", NAMECHEAP_CLIENT_IP: ip }), ip).toThrow(CatalogInputError);
     }
     const s = findService("namecheap")!;
-    expect(s).toMatchObject({ group: "Websites", beta: true, tags: ["Made by the community"] });
+    // Tried with a real Namecheap account on 2026-11-27, so no longer Beta.
+    expect(s).toMatchObject({ group: "Websites", tags: ["Made by the community"] });
+    expect(s.beta).toBeUndefined();
     expect(s.notes!.join(" ")).toMatch(/can't buy, renew or transfer/);
   });
 

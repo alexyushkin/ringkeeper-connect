@@ -1144,7 +1144,6 @@
       "name": "Namecheap",
       "group": "Websites",
       "description": "See the client's domains and change their DNS records, nameservers, email forwarding and domain lock.",
-      "beta": true,
       "tags": [
         "Made by the community"
       ],

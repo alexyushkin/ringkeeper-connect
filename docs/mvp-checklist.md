@@ -63,8 +63,9 @@ with a key. Upwork's registration address looks like its sign-up page, so check 
 ## 3. Still open
 
 - **"Request a tool"** opens an email to requests@yushkin.us (subject "Tool request: " plus what was
-  searched; the body asks for the tool name, what it's for and how to reach you). Set up the alias
-  before the release, and send one from the beta to check it arrives.
+  searched; the body asks for the tool name, what it's for and how to reach you). There's no
+  mailbox of that name: every address at yushkin.us is forwarded (decided 2026-11-27). Send one
+  from the app to check it arrives.
 - **Fixtures:** replace the documented shapes in `test/fixtures/more-hosts.ts` with copies of real
   files (keys removed) as you check each app.
 
