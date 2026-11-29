@@ -4,6 +4,12 @@ What's new in each version of Ringkeeper Connect, in plain words. A release's pa
 shows its section under "What's new". Versions before 0.2.0-beta.16 are described on their
 [release pages](https://github.com/alexyushkin/ringkeeper-connect/releases).
 
+## 0.2.15
+
+- **Namecheap is no longer Beta.** It has now been tried with a real Namecheap account, so its
+  tile sits with the other tried tools in "Add a tool". It's still made by the community, and
+  its tile still says so.
+
 ## 0.2.14
 
 - **Updating shows its progress and opens the app again.** Installing an update takes a minute
