@@ -28,6 +28,7 @@ This code can break Claude Desktop, Cursor or Claude Code, so:
 
 - Work milestone by milestone (see the spec) and report results before moving on.
 - Verify host config paths and behaviour against current docs before relying on them.
+- Never add a Ringkeeper-owned OAuth app for Google or Microsoft restricted scopes.
 
 ## Development
 

@@ -27,11 +27,11 @@ interface OptionBase {
   recommended?: boolean;
   fields: CatalogField[];
   auth?: "oauth";
-  /** Set by the app when this build doesn't have the registered app the option needs. */
+  /** Set by the app when the user hasn't added an app of their own that the option signs in through. */
   unavailable?: boolean;
-  /** Set by the app: the apps this sign-in can go through (ours, and the user's own), the first being the default. */
+  /** Set by the app: the apps this sign-in can go through (the user's own), the first being the default. */
   signInApps?: Array<{ id: string; name: string }>;
-  /** Sign in through Ringkeeper Connect's own registered app with this vendor (it doesn't let apps register themselves). */
+  /** Sign in through an app of the user's own with this vendor (it doesn't let apps register themselves). Never a Ringkeeper Connect app for Google or Microsoft. */
   app?: RegisteredAppId;
   /** Sign in with Ringkeeper Connect's app-ID page, the newer sign-in method (the service takes no registrations from apps it hasn't approved). */
   appIdPage?: boolean;

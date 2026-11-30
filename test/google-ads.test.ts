@@ -12,7 +12,7 @@ import { BASES } from "../packages/tools/src/google/http.js";
 import { allowedTools } from "../packages/tools/src/server.js";
 import { ToolError, type ToolContext } from "../packages/tools/src/types.js";
 import { CatalogActions, incrementalScope } from "../apps/desktop/src/main/catalog.js";
-import { registeredApps } from "../apps/desktop/src/main/registered-apps.js";
+import { googleApp } from "../apps/desktop/src/main/registered-apps.js";
 import { GOOGLE_APIS } from "../apps/desktop/src/shared/api.js";
 import { ClientStore, oauthKey, secretOAuthStore } from "../packages/gateway/src/store/client-store.js";
 import { SecretStore, type Cipher } from "../packages/gateway/src/store/secrets.js";
@@ -277,7 +277,8 @@ function setup() {
     openExternal: (url) => opened.push(url),
     showSignInLink: () => {},
     onChange: () => {},
-    apps: registeredApps({ RINGKEEPER_GOOGLE_CLIENT_ID: "ours.apps.googleusercontent.com" }, {}),
+    apps: { "google:agency": googleApp("google:agency", "123-agency.apps.googleusercontent.com", "agency-secret") },
+    ownApps: () => [{ id: "google:agency", vendor: "google", name: "Agency" }],
   });
   const acme = store.addClient("Acme");
   const { connectionId } = actions.add(acme.id, "google", "signin", {}, "Google", ["mail_read", "calendar_read"]);

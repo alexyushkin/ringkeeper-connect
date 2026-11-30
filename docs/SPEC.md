@@ -43,6 +43,24 @@ A desktop app for Windows and macOS that sits between AI apps (Claude Desktop, C
 - **Restore**: one button that puts every parent config back exactly as it was before Ringkeeper.
 - **Uninstall**: on Windows the uninstaller runs Restore. macOS has no uninstaller, so if the app is gone the bridge answers with a clear message ("Ringkeeper Connect isn't installed. Reinstall it, or restore your settings from ...") instead of failing silently.
 
+## Google and Microsoft OAuth
+
+Decided 2026-11-29. Gmail and Drive are Google "restricted" scopes: a Google app of ours would need a
+paid security assessment (CASA) every year, and in testing mode it's capped at 100 users with sign-ins
+running out every 7 days. That isn't workable for a free tool.
+
+- Ringkeeper never ships its own Google OAuth client ID or secret, and never requests restricted or sensitive Google scopes through an app we own.
+- No Google services in v1.
+- Post-v1, Google is supported only as "bring your own client ID": the user creates their own Google Cloud OAuth app and pastes the client ID and secret into Ringkeeper (stored with safeStorage like every other secret). The help text should say that Workspace accounts should set the app's user type to Internal (no verification, no 7-day token expiry), and that personal Gmail accounts stay in testing mode, where tokens expire every 7 days and the user must reconnect.
+- Microsoft follows the same rule: no shared app for Graph mail or files scopes.
+
+**Applied (2026-11-29):** the Google account and Microsoft 365 tools that had already shipped as Beta
+stay, and sign in only through the user's own app ("Your own apps", `own-apps.ts`). The code for a
+Ringkeeper Connect Google or Microsoft app is gone: no build-time IDs, nothing in the release workflow,
+and a catalog test fails on a bundled client ID. No released build ever carried one. The generic
+sign-in work (registered-app sign-in, permissions kept through Rename and "Copy to…") stays, since
+Meta, HubSpot and Asana use it too.
+
 ## Config paths (verify against current docs before relying on them)
 
 - Claude Desktop: `%APPDATA%\Claude\claude_desktop_config.json` and `~/Library/Application Support/Claude/claude_desktop_config.json`

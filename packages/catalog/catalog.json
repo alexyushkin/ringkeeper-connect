@@ -168,7 +168,7 @@
       "beta": true,
       "notes": [
         "You choose what the AI may do. To change it later, use Edit on the tool: ticking something new asks you to sign in once more, for just that.",
-        "Google shows a warning that it hasn't checked Ringkeeper Connect yet. Choose Advanced, then Go to Ringkeeper Connect."
+        "It signs in through a Google app of your own, set up under Your own apps (the steps are there, and it's free). With a personal Gmail account, Google signs you out every 7 days: sign in again when asked."
       ],
       "options": [
         {
@@ -306,7 +306,7 @@
       "beta": true,
       "notes": [
         "You choose what the AI may do. To change it later, use Edit on the tool: ticking something new asks you to sign in once more.",
-        "For a work or school account, the client's IT admin may have to approve Ringkeeper Connect once."
+        "It signs in through a Microsoft app of your own, set up under Your own apps (the steps are there, and it's free). For a work or school account, the client's IT admin may have to approve your app once."
       ],
       "options": [
         {

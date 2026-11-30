@@ -31,6 +31,7 @@ import {
   sendToRingkeeper,
   type CopyPayload,
   type Cipher,
+  type RegisteredApp,
   type LaunchInfo,
   type RuntimeInfo,
   type SwitchSource,
@@ -45,7 +46,6 @@ import { serviceOf } from "./help.js";
 import { catalog } from "@ringkeeper/catalog";
 import { Updates } from "./updates.js";
 import { SignInFinder } from "./sign-in-finder.js";
-import { registeredApps } from "./registered-apps.js";
 import { OwnApps, OwnAppsError } from "./own-apps.js";
 import { Approvals } from "./approvals.js";
 import { helpAnswer } from "./help.js";
@@ -130,8 +130,9 @@ async function start(): Promise<void> {
   store = new ClientStore(files.clients, secrets);
   const runtimes = bundledRuntimes({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appDir: join(__dirname, "..") });
   const oauthStore = secretOAuthStore(secrets);
-  // The apps sign-ins go through: ours (in the build) and the user's own, kept current by ownApps.
-  const signInApps = registeredApps();
+  // The apps sign-ins go through: only the user's own, kept current by ownApps. There's no
+  // Ringkeeper Connect app for Google or Microsoft (docs/SPEC.md, "Google and Microsoft OAuth").
+  const signInApps: Record<string, RegisteredApp> = {};
   ownApps = new OwnApps({ store, secrets, apps: signInApps, restart: (clientId, connId) => gateway?.restartConnection(clientId, connId) });
   catalogActions = new CatalogActions({
     apps: signInApps,

@@ -188,7 +188,7 @@ function ServiceForm(props: {
   const [error, setError] = useState<string | null>(null);
   const option = options.find((o) => o.id === optionId)!;
   const usesSignIn = option.auth === "oauth";
-  // Needs a registered app (Google, Microsoft, Meta) this build doesn't have and the user hasn't added.
+  // Signs in through an app of the user's own (Google, Microsoft, Meta, HubSpot, Asana), and none is added yet.
   const unavailable = !!option.unavailable;
   const vendor = option.app ? VENDOR_LABEL[option.app] : "Google";
   // HubSpot and Asana: always through an app of the user's own, with nothing to tick.
@@ -204,7 +204,7 @@ function ServiceForm(props: {
       return { ...all, [option.id]: next };
     });
   const nothingTicked = !!option.access && ticked.size === 0;
-  // Which app it signs in through: Ringkeeper Connect's, or one of the user's own.
+  // Which of the user's own apps it signs in through.
   const appChoices = option.signInApps ?? [];
   const [appId, setAppId] = useState<string | undefined>(undefined);
   const chosenApp = appChoices.find((a) => a.id === appId)?.id ?? appChoices[0]?.id;
@@ -330,8 +330,8 @@ function ServiceForm(props: {
       )}
       {unavailable && option.app !== "meta" && !ownMcpApp && (
         <div className="notice info">
-          Signing in to {service.name} needs Ringkeeper Connect's own {vendor} sign-in, which isn't in this version yet.{" "}
-          {ownAppsVendor ? `You can sign in through your own ${vendor} app instead.` : "It's coming in an update."}
+          {service.name} signs in through a {vendor} app of your own: Ringkeeper Connect has none, so your clients' mail and files only go through an app you control. Set
+          one up first: it's free, takes about 10 minutes, and the steps are there.
         </div>
       )}
 

@@ -256,7 +256,7 @@ describe("signing in through Ringkeeper Connect's registered app (Google, Micros
     expect(g.connectionStatuses()[0]).toMatchObject({ status: "ready" });
   });
 
-  it("a build without the registered app says to update, instead of failing quietly", async () => {
+  it("a connection through a Ringkeeper Connect Google app (there's none) says to use your own, instead of failing quietly", async () => {
     const store = memoryStore();
     const token = newToken();
     const g = new Gateway({
@@ -271,7 +271,7 @@ describe("signing in through Ringkeeper Connect's registered app (Google, Micros
     });
     await g.start();
     cleanups.push(() => g.stop());
-    expect(g.connectionStatuses()[0]).toMatchObject({ status: "needs_signin", problem: expect.stringMatching(/needs a newer version of Ringkeeper Connect/) });
+    expect(g.connectionStatuses()[0]).toMatchObject({ status: "needs_signin", problem: expect.stringMatching(/signs in through a Google app of your own now/) });
   });
 });
 

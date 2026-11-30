@@ -4,6 +4,10 @@ Written 2026-11-18 from a read-only review of the Ringkeeper repository (nothing
 changed). It answers: how does Ringkeeper add Google and the other "your own app" services, and
 which of its integrations should Ringkeeper Connect get, how and in what order.
 
+> **Changed 2026-11-29:** there's no Ringkeeper Connect Google or Microsoft app. Both sign in only
+> through the user's own app; see "Google and Microsoft OAuth" in [SPEC.md](SPEC.md). Where this
+> page plans "our registered app" or publishing it, that's no longer the plan.
+
 ## 1. How Ringkeeper does it
 
 **Google: its own code, the user's own Google app.**

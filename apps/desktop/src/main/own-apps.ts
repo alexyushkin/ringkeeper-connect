@@ -1,12 +1,11 @@
-// "Use your own Google or Microsoft app" (as in Ringkeeper's Settings > Developer apps):
-// - Google: a "Desktop app" client in the agency's own Google Cloud project, for agencies
-//   past the 100 accounts Google allows Ringkeeper Connect's app, or for their own name on
-//   Google's sign-in page. The client ID is kept in the settings, the secret encrypted with
-//   the keys and never shown again.
+// "Your own apps" (as in Ringkeeper's Settings > Developer apps). Ringkeeper Connect has no
+// sign-in app of its own with any of these vendors (docs/SPEC.md, "Google and Microsoft OAuth"):
+// - Google: a "Desktop app" client in the agency's own Google Cloud project (or a client's
+//   Workspace), the only way a Google account signs in. The client ID is kept in the
+//   settings, the secret encrypted with the keys and never shown again.
 // - Microsoft: a "public client" app registration in the agency's own Entra directory (or a
-//   client's), for a client whose IT admin only approves apps they know, or for their own
-//   name on Microsoft's sign-in page. Like ours it has no secret: just its client ID, and
-//   the directory it signs in to ("common" for any account).
+//   client's), the only way Microsoft 365 signs in. It has no secret: just its client ID,
+//   and the directory it signs in to ("common" for any account).
 // - Meta: an app the agency made on Meta for Developers, for Meta Ads. Meta's own ads server
 //   only lets the AI apps it approved sign in, and there's no Ringkeeper Connect Meta app (its
 //   secret would ship in every copy), so Meta Ads always signs in through one of these. The
@@ -210,7 +209,7 @@ export class OwnApps {
     private readonly deps: {
       store: ClientStore;
       secrets: SecretStore;
-      /** The apps sign-ins use (ours and these), by id: kept up to date here. */
+      /** The apps sign-ins use (these), by id: kept up to date here. */
       apps: Record<string, RegisteredApp>;
       /** Restart the tools that sign in through an app whose secret changed. */
       restart?: (clientId: string, connectionId: string) => void;

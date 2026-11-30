@@ -1,10 +1,10 @@
-// Ringkeeper Connect's own registered apps (Google, Microsoft): where their IDs
-// come from, and that a connection keeps its app.
+// Sign-in apps: there's no Ringkeeper Connect app for Google or Microsoft, and a connection
+// keeps the app it signs in through.
 import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { registeredApps } from "../apps/desktop/src/main/registered-apps.js";
+import * as registered from "../apps/desktop/src/main/registered-apps.js";
 import { CatalogActions } from "../apps/desktop/src/main/catalog.js";
 import { ClientStore } from "../packages/gateway/src/store/client-store.js";
 import { SecretStore, type Cipher } from "../packages/gateway/src/store/secrets.js";
@@ -25,24 +25,21 @@ function store() {
 }
 
 describe("registered apps", () => {
-  it("come from the build, or from the environment for a development run; none without IDs", () => {
-    expect(registeredApps({}, {})).toEqual({});
-    const apps = registeredApps(
-      { RINGKEEPER_MICROSOFT_CLIENT_ID: "ms-id" },
-      { RINGKEEPER_GOOGLE_CLIENT_ID: "g-id", RINGKEEPER_GOOGLE_CLIENT_SECRET: "g-secret" },
-    );
-    expect(apps.google).toMatchObject({
-      id: "google",
+  it("are never built in for Google or Microsoft: the user's own apps get the same sign-in settings", () => {
+    // No build-time or environment IDs any more (docs/SPEC.md, "Google and Microsoft OAuth").
+    expect("registeredApps" in registered).toBe(false);
+    expect(registered.googleApp("google:agency", "g-id", "g-secret")).toMatchObject({
+      id: "google:agency",
       clientId: "g-id",
       clientSecret: "g-secret",
       authParams: { access_type: "offline", prompt: "consent select_account" },
       authorizationEndpoint: "https://accounts.google.com/o/oauth2/v2/auth",
       tokenEndpoint: "https://oauth2.googleapis.com/token",
     });
-    expect(apps.microsoft).toMatchObject({ id: "microsoft", clientId: "ms-id", tokenEndpoint: "https://login.microsoftonline.com/common/oauth2/v2.0/token" });
+    expect(registered.microsoftApp("microsoft:agency", "ms-id")).toMatchObject({ clientId: "ms-id", tokenEndpoint: "https://login.microsoftonline.com/common/oauth2/v2.0/token" });
   });
 
-  it("tools that don't need a registered app aren't marked unavailable; those that do are, in a build without it", () => {
+  it("tools that don't sign in through an app aren't marked unavailable; those that do are, until the user adds one", () => {
     const deps = { store: store(), gateway: () => ({}) as never, oauthStore: { load: () => undefined, save: () => {} }, openExternal: () => {}, showSignInLink: () => {}, onChange: () => {} };
     for (const s of new CatalogActions(deps).services()) for (const o of s.options) expect("unavailable" in o, `${s.id}/${o.id}`).toBe(!!o.app);
   });
