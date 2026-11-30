@@ -4,6 +4,15 @@ What's new in each version of Ringkeeper Connect, in plain words. A release's pa
 shows its section under "What's new". Versions before 0.2.0-beta.16 are described on their
 [release pages](https://github.com/alexyushkin/ringkeeper-connect/releases).
 
+## 0.2.16
+
+- **Google and Microsoft always sign in through an app of your own.** Ringkeeper Connect won't
+  have a Google or Microsoft app of its own, so your clients' mail and files only go through an
+  app you control. "Your own apps" has the updated steps: it's free and takes about 10 minutes.
+- **Google accounts in a company Workspace stay signed in.** The steps now show how to set your
+  Google app to Internal, so those accounts aren't signed out every 7 days. Personal Gmail
+  accounts still are, and sign in again.
+
 ## 0.2.15
 
 - **Namecheap is no longer Beta.** It has now been tried with a real Namecheap account, so its
