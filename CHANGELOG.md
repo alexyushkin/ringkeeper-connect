@@ -4,6 +4,12 @@ What's new in each version of Ringkeeper Connect, in plain words. A release's pa
 shows its section under "What's new". Versions before 0.2.0-beta.16 are described on their
 [release pages](https://github.com/alexyushkin/ringkeeper-connect/releases).
 
+## 0.2.19
+
+- **The new logo in the window too.** The top of the Ringkeeper Connect window now shows its own
+  logo (the key ring with a cloud and a plug) instead of Ringkeeper's, to match the icon from
+  0.2.18.
+
 ## 0.2.18
 
 - **A new icon of its own.** Ringkeeper Connect now has its own icon: the key ring with a cloud
