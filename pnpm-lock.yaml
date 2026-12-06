@@ -41,6 +41,9 @@ importers:
       '@ringkeeper/hostconfig':
         specifier: workspace:*
         version: link:../../packages/hostconfig
+      '@ringkeeper/social':
+        specifier: workspace:*
+        version: link:../../packages/social
       '@ringkeeper/tools':
         specifier: workspace:*
         version: link:../../packages/tools
@@ -101,7 +104,17 @@ importers:
         specifier: 2.9.1
         version: 2.9.1
 
-  packages/tools: {}
+  packages/social:
+    dependencies:
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2(zod@4.6.7)
+
+  packages/tools:
+    dependencies:
+      '@ringkeeper/social':
+        specifier: workspace:*
+        version: link:../social
 
 packages:
 

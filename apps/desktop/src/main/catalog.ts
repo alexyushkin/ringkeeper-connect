@@ -14,7 +14,7 @@ import {
   type CatalogService,
   type KeyCheck,
 } from "@ringkeeper/catalog";
-import { checkMetaToken } from "@ringkeeper/tools";
+import { SOCIAL_ACCOUNTS_SETTING, checkMetaToken } from "@ringkeeper/tools";
 import {
   SignInError,
   StoreError,
@@ -210,6 +210,8 @@ export class CatalogActions {
       throw err;
     }
     if (keyExpires) input = { ...input, fields: [...input.fields, { name: KEY_EXPIRES_SETTING, value: keyExpires, secret: false }] };
+    // Social: its accounts are connected next, in its own window, and kept here (encrypted).
+    if (this.option(serviceId, optionId)?.accounts) input = { ...input, fields: [...input.fields, { name: SOCIAL_ACCOUNTS_SETTING, value: "{}", secret: true }] };
     if (input.oauthApp) {
       const vendor = input.oauthApp;
       const choices = this.signInApps(vendor);

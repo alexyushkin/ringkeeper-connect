@@ -47,6 +47,7 @@ import { catalog } from "@ringkeeper/catalog";
 import { Updates } from "./updates.js";
 import { SignInFinder } from "./sign-in-finder.js";
 import { OwnApps, OwnAppsError } from "./own-apps.js";
+import { SocialAccountsManager, SocialError, isSocial } from "./social.js";
 import { Approvals } from "./approvals.js";
 import { helpAnswer } from "./help.js";
 
@@ -71,6 +72,7 @@ let store: ClientStore;
 let apps: AppsService;
 let catalogActions: CatalogActions;
 let ownApps: OwnApps;
+let social: SocialAccountsManager;
 let updates: Updates | undefined;
 let signIns: SignInFinder | undefined;
 let gateway: Gateway;
@@ -134,6 +136,18 @@ async function start(): Promise<void> {
   // Ringkeeper Connect app for Google or Microsoft (docs/SPEC.md, "Google and Microsoft OAuth").
   const signInApps: Record<string, RegisteredApp> = {};
   ownApps = new OwnApps({ store, secrets, apps: signInApps, restart: (clientId, connId) => gateway?.restartConnection(clientId, connId) });
+  social = new SocialAccountsManager({
+    store,
+    apps: signInApps,
+    ownApps: () => ownApps.list(),
+    openExternal: (url) => void shell.openExternal(url),
+    showSignInLink: (url) => window?.webContents.send(IPC.signInLink, url),
+    restart: (clientId, connId) => {
+      gateway?.applyConfig(store.toGatewayConfig(), store.activeClientId);
+      gateway?.restartConnection(clientId, connId);
+    },
+    onChange: () => scheduleRefresh(),
+  });
   catalogActions = new CatalogActions({
     apps: signInApps,
     ownApps: () => ownApps.list(),
@@ -204,6 +218,8 @@ async function start(): Promise<void> {
       apps: signInApps,
       // Ringkeeper Connect's own tools: next to the app when installed, next to main.cjs in development.
       toolsProgram: app.isPackaged ? join(process.resourcesPath, "tools.mjs") : join(__dirname, "tools.mjs"),
+      // Files the tools keep for each client (Social's drafts).
+      toolsDataDir: join(dataDir, "tools"),
       approve: (q) => approvals.approve(q),
     },
     onAppContact: (contact) => apps.recordContact(contact),
@@ -244,6 +260,9 @@ async function start(): Promise<void> {
     signIns?.schedule();
   });
   signIns.schedule(3000);
+  // Social's sign-ins: Threads renewed in its last 30 days, Facebook Pages checked daily.
+  setTimeout(() => void social.renew(), 20_000);
+  setInterval(() => void social.renew(), 6 * 60 * 60_000).unref();
 
   registerIpc();
   createTray();
@@ -503,7 +522,7 @@ function appState(): AppState {
   return {
     clients: store.list(),
     everyClient: store.everyClient(),
-    statuses: gateway.connectionStatuses(),
+    statuses: statusesWithSocial(),
     settings: store.settings,
     hosts: apps.hosts(),
     found: apps.pendingFound(),
@@ -515,6 +534,28 @@ function appState(): AppState {
     activityCount,
     ...(switchShortcutLabel ? { switchShortcut: switchShortcutLabel } : {}),
   };
+}
+
+/**
+ * The tools' statuses, with a Social connection whose Facebook or Threads sign-in Meta stopped
+ * accepting shown as needing a sign-in (the tool itself keeps running for its other accounts).
+ */
+function statusesWithSocial(): ReturnType<Gateway["connectionStatuses"]> {
+  const all = gateway.connectionStatuses();
+  return all.map((s) => {
+    if (s.status === "error" || s.status === "needs_key" || s.status === "needs_signin") return s;
+    const client = store.listAll().find((c) => c.id === s.clientId);
+    const conn = client?.connections.find((c) => c.id === s.connectionId);
+    if (!client || !conn || !isSocial(conn)) return s;
+    let broken: string[] = [];
+    try {
+      broken = social.needsSignIn(client.id, conn.id);
+    } catch {
+      return s;
+    }
+    if (!broken.length) return s;
+    return { ...s, status: "needs_signin" as const, problem: `${broken.join(" and ")} for ${client.name} needs a new sign-in. Open ${client.name} > ${conn.name} and sign in again.` };
+  });
 }
 
 function registerIpc(): void {
@@ -581,7 +622,20 @@ function registerIpc(): void {
     addOwnApp: (input) => ownApps.add(input ?? {}),
     updateOwnApp: (id: string, input) => ownApps.update(String(id), input ?? {}),
     removeOwnApp: (id: string) => ownApps.remove(String(id)),
-    cancelSignIn: () => catalogActions.cancelSignIn(),
+    cancelSignIn: () => {
+      catalogActions.cancelSignIn();
+      social.cancelSignIn();
+    },
+    socialAccounts: (clientId: string, connectionId: string) => social.summary(String(clientId), String(connectionId)),
+    socialSignIn: (clientId: string, connectionId: string, platform: string, appId?: string) =>
+      platform === "threads"
+        ? social.signInThreads(String(clientId), String(connectionId), typeof appId === "string" && appId ? appId : undefined)
+        : social.signInFacebook(String(clientId), String(connectionId), typeof appId === "string" && appId ? appId : undefined),
+    socialSetBluesky: (clientId: string, connectionId: string, handle: string, appPassword: string) => social.setBluesky(String(clientId), String(connectionId), String(handle ?? ""), String(appPassword ?? "")),
+    socialRemove: (clientId: string, connectionId: string, platform: string) => {
+      if (platform !== "facebook" && platform !== "threads" && platform !== "bluesky") throw new SocialError("That isn't one of Social's accounts.");
+      return social.remove(String(clientId), String(connectionId), platform);
+    },
     openLink: (url: string) => catalogActions.openLink(url),
     requestTool: (searched: string) => catalogActions.requestTool(searched),
     dismissPendingTool: (clientId: string, toolId: string) => dropPendingTool(clientId, toolId),
@@ -614,6 +668,7 @@ function registerIpc(): void {
         err instanceof HostConfigError ||
         err instanceof CatalogActionError ||
         err instanceof OwnAppsError ||
+        err instanceof SocialError ||
         err instanceof UserFacingError ||
         err instanceof CopyError ||
         err instanceof HandoverError

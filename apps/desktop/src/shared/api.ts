@@ -186,6 +186,18 @@ export const OWN_APP_LINKS = [...GOOGLE_CONSOLE_LINKS, ENTRA_APP_REGISTRATIONS, 
 export type OwnAppVendor = "google" | "microsoft" | "meta" | "hubspot" | "asana";
 export const VENDOR_LABEL: Record<OwnAppVendor, string> = { google: "Google", microsoft: "Microsoft", meta: "Meta", hubspot: "HubSpot", asana: "Asana" };
 
+/** What the window sees of a Social connection's accounts: never a token or password. */
+export interface SocialSummary {
+  facebook?: { signedInAs?: string; pages: Array<{ id: string; name: string; instagram?: string }>; needsSignIn: boolean };
+  threads?: { username: string; expiresAt?: number; needsSignIn: boolean };
+  bluesky?: { handle: string };
+  /** Meta apps a sign-in can go through (the user's own), and whether each has its Threads side set up. */
+  metaApps: Array<{ id: string; name: string; threads: boolean }>;
+}
+
+/** The built-in service whose accounts are connected in a window of its own (packages/social). */
+export const SOCIAL_SERVICE = "social";
+
 /** One of the user's own apps, as the window sees it: never its secret. */
 export interface OwnAppView {
   id: string;
@@ -194,6 +206,8 @@ export interface OwnAppView {
   clientId: string;
   /** Microsoft: the directory it signs in to ("common" for any account). */
   tenant?: string;
+  /** Meta: the Threads app ID, when the app's Threads side is set up (for Social). */
+  threadsAppId?: string;
   /** The tools that sign in through it, as "Acme > Google". */
   usedBy: string[];
 }
@@ -207,6 +221,9 @@ export interface OwnAppInput {
   clientSecret?: string;
   /** Microsoft only: a directory (tenant) ID; empty for any account. */
   tenant?: string;
+  /** Meta only, optional: the Threads app ID and secret (Social's Threads). An empty secret on an edit keeps the saved one; an empty ID removes Threads. */
+  threadsAppId?: string;
+  threadsAppSecret?: string;
 }
 
 /** Checking for updates: what the window shows next to the version. */
@@ -318,6 +335,14 @@ export interface RingkeeperApi {
   updateOwnApp(id: string, input: OwnAppInput): Promise<Result<OwnAppView>>;
   removeOwnApp(id: string): Promise<Result>;
   cancelSignIn(): Promise<Result>;
+  /** Social: the client's connected accounts (never a token or password), and the Meta apps a sign-in can go through. */
+  socialAccounts(clientId: string, connectionId: string): Promise<Result<SocialSummary>>;
+  /** Social: "Sign in with Facebook" or "Sign in with Threads", through one of the user's own Meta apps. */
+  socialSignIn(clientId: string, connectionId: string, platform: "facebook" | "threads", appId?: string): Promise<Result<SocialSummary>>;
+  /** Social: a Bluesky account, checked with Bluesky first (an app password, never the account's own). */
+  socialSetBluesky(clientId: string, connectionId: string, handle: string, appPassword: string): Promise<Result<SocialSummary>>;
+  /** Social: disconnect one platform for this client. */
+  socialRemove(clientId: string, connectionId: string, platform: "facebook" | "threads" | "bluesky"): Promise<Result<SocialSummary>>;
   openLink(url: string): Promise<Result>;
   /** "Did it work?" after a first sign-in: "worked" or "problem" open an email to send (or not); "skipped" just stops asking. */
   answerToolFeedback(answer: "worked" | "problem" | "skipped"): Promise<Result>;

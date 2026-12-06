@@ -10,6 +10,7 @@ export const GROUP_ORDER = [
   "Automations",
   "CRM and sales",
   "Marketing and email",
+  "Social media",
   "Websites",
   "Payments",
   "Accounting",

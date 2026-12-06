@@ -83,7 +83,7 @@ Ringkeeper Connect calls Google's regular APIs, as Ringkeeper does, so no previe
   has the `http://127.0.0.1/callback` address.
 - A client's IT admin may have to approve the agency's app once before their accounts can sign in.
 
-## Meta (Meta Ads)
+## Meta (Meta Ads, Social)
 
 Meta Ads runs Ringkeeper Connect's own Meta Ads tools (packages/tools, Meta's Marketing API), with a
 pasted access token or a sign-in. Meta's own ads server (`mcp.facebook.com/ads`) isn't used: it
@@ -107,3 +107,13 @@ Meta only takes https return addresses, so the sign-in comes back through
 `http://127.0.0.1:<port>/callback` on the same computer. The port travels at the front of the state;
 the page keeps nothing, and a code is no use without the app's secret and the sign-in's PKCE verifier.
 Meta gives no refresh token: the first token is swapped for one lasting about 60 days.
+
+**Social** (Facebook Pages, Instagram, Threads; Beta) signs in through the same own Meta app, with
+the use cases **Manage everything on your Page**, **Manage messaging & content on Instagram** (API
+setup with Facebook Login) and **Access the Threads API**. Threads shows its own Threads app ID and
+secret: they're added to the same app under "Your own apps" (optional fields, the secret kept
+encrypted like the App secret), and the same return page goes under the Threads use case's Redirect
+Callback URLs. Social keeps the Page tokens (not the person's 60-day token), renews Threads itself,
+and checks the Pages daily. The whole contract, permissions per tick box included, is in
+[social-tools.md](social-tools.md); the plan for one shared, reviewed "Ringkeeper" app is in
+[meta-app-review.md](meta-app-review.md).

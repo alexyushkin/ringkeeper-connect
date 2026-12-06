@@ -16,7 +16,7 @@ import { resolveLaunch, type BundledRuntimes } from "./runtimes.js";
 import type { Logger } from "./log.js";
 import { appOnlyHelper } from "./app-only.js";
 import fs from "node:fs";
-import { isAbsolute } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 export type UpstreamStatus = "idle" | "starting" | "ready" | "error" | "needs_key" | "needs_signin" | "stopped";
 
@@ -28,6 +28,8 @@ export interface UpstreamEnv {
   apps?: Record<string, RegisteredApp>;
   /** Path of the built-in tools program (tools.mjs), run with the bundled Node. */
   toolsProgram?: string;
+  /** Where built-in tools keep files of their own (Social's drafts): one folder per client and connection under it. */
+  toolsDataDir?: string;
   /**
    * Asks the person to allow an action one of Ringkeeper Connect's own tools wants to take
    * (pausing ads). Resolves true only if they allowed it. Without it, such actions are refused.
@@ -167,6 +169,8 @@ export class Upstream {
       if (!this.env.toolsProgram) throw new Error("built-in tools program missing");
       command = "node";
       args = [this.env.toolsProgram, ...args];
+      // Each client's own folder, so one client's drafts are never another's.
+      if (this.env.toolsDataDir) env.RINGKEEPER_TOOLS_DATA = join(this.env.toolsDataDir, this.owner.id, c.id);
     }
     if (c.oauth) {
       // Signed in through a registered app: a current access token, renewed first if it's about to run out.

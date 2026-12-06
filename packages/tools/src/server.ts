@@ -13,6 +13,12 @@ function asText(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value, null, 1);
 }
 
+/**
+ * Marks a tool that asks the person itself before it deletes (the gateway's general question
+ * would only repeat it, less clearly). The gateway trusts it from built-in tools only.
+ */
+export const ASKS_FIRST_META = "ringkeeper/asks_first";
+
 /** How long an approval waits for the person; no answer by then counts as not allowed. */
 export const APPROVAL_WAIT_MS = 120_000;
 
@@ -36,7 +42,7 @@ export function createToolServer(service: BuiltinService, access: Set<string>, c
   const server = new Server({ name: `ringkeeper-${service.id}`, version: "1.0.0" }, { capabilities: { tools: {} } });
   if (!ctx.approve) ctx = { ...ctx, approve: (message) => askThroughClient(server, message) };
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),
+    tools: tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, ...(t.asksFirst ? { _meta: { [ASKS_FIRST_META]: true } } : {}) })),
   }));
   server.setRequestHandler(CallToolRequestSchema, async (req): Promise<CallToolResult> => {
     const tool = tools.find((t) => t.name === req.params.name);

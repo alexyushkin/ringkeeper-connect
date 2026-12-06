@@ -23,6 +23,8 @@ export interface BuiltinTool {
   inputSchema: { type: "object"; properties: Record<string, unknown>; required?: string[] };
   /** Access keys that allow this tool: it's offered when any one of them was ticked (Ringkeeper's _need(target, a, b)). */
   needs: string[];
+  /** It asks the person itself, in plain words, before it deletes (the gateway then doesn't ask too). */
+  asksFirst?: true;
   /** Returns what the AI sees: text, or a value shown as JSON. Throw ToolError for a plain-language failure. */
   run(args: Record<string, unknown>, ctx: ToolContext): Promise<unknown>;
 }

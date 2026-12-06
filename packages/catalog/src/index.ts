@@ -41,6 +41,12 @@ interface OptionBase {
   access?: AccessChoice[];
   /** A pasted key the app can check with the vendor ("Test connection"), and how. */
   check?: KeyCheck;
+  /**
+   * Ringkeeper Connect's own tools that hold several accounts, connected after the tool is
+   * added in a window of its own (Social: Sign in with Facebook, with Threads, and Bluesky),
+   * and kept with it, encrypted. Its permissions (scope and access) are what those sign-ins ask for.
+   */
+  accounts?: true;
 }
 
 /** Keys the app knows how to check with their vendor. */
@@ -98,6 +104,7 @@ export const GROUPS = [
   "Automations",
   "CRM and sales",
   "Marketing and email",
+  "Social media",
   "Websites",
   "Payments",
   "Accounting",
@@ -169,6 +176,7 @@ export function validateCatalog(c: Catalog): string[] {
         if (o.kind !== "local" || o.command !== BUILTIN_COMMAND) problems.push(`${s.id}/${o.id}: tick boxes are only for Ringkeeper Connect's own tools`);
       }
       if (o.kind === "local" && o.command === BUILTIN_COMMAND && !o.args[0]) problems.push(`${s.id}/${o.id}: name the built-in service`);
+      if (o.accounts && (o.kind !== "local" || o.command !== BUILTIN_COMMAND || o.auth || o.fields.length)) problems.push(`${s.id}/${o.id}: accounts are for Ringkeeper Connect's own tools, connected after adding (no sign-in or fields of its own)`);
       if (o.check && !(KEY_CHECKS as readonly string[]).includes(o.check)) problems.push(`${s.id}/${o.id}: unknown key check ${String(o.check)}`);
       if (o.check && !o.fields.some((f) => f.secret && f.required)) problems.push(`${s.id}/${o.id}: a key check needs a required secret field`);
       if (o.kind === "local") {

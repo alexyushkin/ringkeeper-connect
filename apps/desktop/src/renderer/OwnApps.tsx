@@ -33,6 +33,8 @@ export function OwnApps(props: { run: Run; onDone: () => void; doneLabel?: strin
   const [apps, setApps] = useState<OwnAppView[] | null>(null);
   const [editing, setEditing] = useState<{ vendor: Vendor; app?: OwnAppView } | null>(null);
   const [scopes, setScopes] = useState<Record<Vendor, string[]>>({ google: [], microsoft: [], meta: [], hubspot: [], asana: [] });
+  // Social's Threads permissions: added in the Meta app's Threads use case.
+  const [threadsScopes, setThreadsScopes] = useState<string[]>([]);
   // Shown here, where the user is looking.
   const [error, setError] = useState<string | null>(null);
   const vendors: Vendor[] = props.vendor ? [props.vendor] : ["google", "microsoft", "meta", "hubspot", "asana"];
@@ -53,9 +55,12 @@ export function OwnApps(props: { run: Run; onDone: () => void; doneLabel?: strin
         const of = (id: string) => (r.value.find((s) => s.id === id)?.options[0]?.access ?? []).flatMap((a) => a.scope.split(/\s+/));
         const google = of("google");
         const microsoft = of("microsoft");
-        // Meta Ads' sign-in: its fixed permission and each tick box's.
+        // Meta Ads' sign-in and Social's: their fixed permissions and each tick box's (Threads' go in its own use case).
         const signin = r.value.find((s) => s.id === "meta_ads")?.options.find((o) => o.app === "meta");
-        const meta = [...new Set([signin?.scope ?? "", ...(signin?.access ?? []).map((a) => a.scope)].flatMap((x) => x.split(/\s+/)).filter(Boolean))];
+        const social = r.value.find((s) => s.id === "social")?.options[0];
+        const all = [...new Set([signin?.scope ?? "", ...(signin?.access ?? []).map((a) => a.scope), social?.scope ?? "", ...(social?.access ?? []).map((a) => a.scope)].flatMap((x) => x.split(/\s+/)).filter(Boolean))];
+        const meta = all.filter((s) => !s.startsWith("threads_"));
+        setThreadsScopes(all.filter((s) => s.startsWith("threads_")));
         setScopes({
           google: google.length ? ["openid", "https://www.googleapis.com/auth/userinfo.email", ...new Set(google)] : [],
           microsoft: microsoft.length ? [...new Set([...MICROSOFT_ALWAYS, ...microsoft])] : [],
@@ -79,6 +84,7 @@ export function OwnApps(props: { run: Run; onDone: () => void; doneLabel?: strin
         vendor={editing.vendor}
         app={editing.app}
         scopes={scopes[editing.vendor]}
+        threadsScopes={threadsScopes}
         run={props.run}
         onDone={() => {
           setEditing(null);
@@ -105,7 +111,8 @@ export function OwnApps(props: { run: Run; onDone: () => void; doneLabel?: strin
       )}
       {vendors.includes("meta") && (
         <p className="muted small">
-          Meta Ads signs in through a Meta app of your own: Meta lets only the AI apps it approved sign in to its ads server directly.
+          Meta Ads and Social (Facebook Pages, Instagram and Threads) sign in through a Meta app of your own. One app works for all your clients: each client's sign-in
+          only shares the Pages and profiles you pick for them.
         </p>
       )}
       {props.vendor && mcpVendor(props.vendor) ? (
@@ -181,7 +188,7 @@ export function OwnApps(props: { run: Run; onDone: () => void; doneLabel?: strin
   );
 }
 
-function AppForm(props: { vendor: Vendor; app?: OwnAppView; scopes: string[]; run: Run; onDone: () => void }) {
+function AppForm(props: { vendor: Vendor; app?: OwnAppView; scopes: string[]; threadsScopes: string[]; run: Run; onDone: () => void }) {
   const editing = props.app;
   const microsoft = props.vendor === "microsoft";
   const meta = props.vendor === "meta";
@@ -191,6 +198,9 @@ function AppForm(props: { vendor: Vendor; app?: OwnAppView; scopes: string[]; ru
   const [clientId, setClientId] = useState(editing?.clientId ?? "");
   const [secret, setSecret] = useState("");
   const [tenant, setTenant] = useState(editing?.tenant && editing.tenant !== "common" ? editing.tenant : "");
+  // Meta only, optional: the Threads side of the same app (Social's Threads).
+  const [threadsId, setThreadsId] = useState(editing?.threadsAppId ?? "");
+  const [threadsSecret, setThreadsSecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inUse = !!editing?.usedBy.length;
@@ -199,7 +209,9 @@ function AppForm(props: { vendor: Vendor; app?: OwnAppView; scopes: string[]; ru
   async function save() {
     setBusy(true);
     setError(null);
-    const input = microsoft ? { vendor: props.vendor, name, clientId, tenant } : { vendor: props.vendor, name, clientId, clientSecret: secret };
+    const input = microsoft
+      ? { vendor: props.vendor, name, clientId, tenant }
+      : { vendor: props.vendor, name, clientId, clientSecret: secret, ...(meta ? { threadsAppId: threadsId, threadsAppSecret: threadsSecret } : {}) };
     const r = editing ? await api().updateOwnApp(editing.id, input) : await api().addOwnApp(input);
     setBusy(false);
     if (r.ok) props.onDone();
@@ -222,7 +234,7 @@ function AppForm(props: { vendor: Vendor; app?: OwnAppView; scopes: string[]; ru
         ) : props.vendor === "asana" ? (
           <AsanaSteps run={props.run} />
         ) : meta ? (
-          <MetaSteps scopes={props.scopes} run={props.run} />
+          <MetaSteps scopes={props.scopes} threadsScopes={props.threadsScopes} run={props.run} />
         ) : (
           <GoogleSteps scopes={props.scopes} run={props.run} />
         ))}
@@ -259,6 +271,26 @@ function AppForm(props: { vendor: Vendor; app?: OwnAppView; scopes: string[]; ru
             {mcp ? `${label} has no way to check them before a sign-in: the first sign-in does.` : `Ringkeeper Connect checks both with ${label} before saving.`}
           </span>
         </label>
+      )}
+      {meta && (
+        <fieldset className="choice fields">
+          <legend>Threads (optional, for Social)</legend>
+          <label className="field">
+            <span>Threads app ID</span>
+            <input value={threadsId} autoComplete="off" placeholder="Shown in the Threads use case's settings" onChange={(e) => setThreadsId(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Threads app secret</span>
+            <input
+              type="password"
+              value={threadsSecret}
+              autoComplete="off"
+              placeholder={editing?.threadsAppId ? "Leave empty to keep the saved one" : ""}
+              onChange={(e) => setThreadsSecret(e.target.value)}
+            />
+            <span className="hint">Different from the App ID and secret above. Kept encrypted on this computer. Leave both empty if you don't use Threads.</span>
+          </label>
+        </fieldset>
       )}
       {error && (
         <div className="notice bad" role="alert">
@@ -438,11 +470,11 @@ function AsanaSteps(props: { run: Run }) {
   );
 }
 
-/** How to make a Meta app for Meta Ads (as Ringkeeper's), and what to expect of it. */
-function MetaSteps(props: { scopes: string[]; run: Run }) {
+/** How to make a Meta app for Meta Ads and Social (as Ringkeeper's), and what to expect of it. */
+function MetaSteps(props: { scopes: string[]; threadsScopes: string[]; run: Run }) {
   return (
     <details className="own-app-steps">
-      <summary>How to create one (about 10 minutes, free)</summary>
+      <summary>How to create one (about 15 minutes, free)</summary>
       <ol className="steps">
         <li>
           Open{" "}
@@ -452,8 +484,17 @@ function MetaSteps(props: { scopes: string[]; run: Run }) {
           signed in with your own Facebook account, and click Create app. Name it after your agency.
         </li>
         <li>
-          Under Use cases, add <strong>Create &amp; manage ads with Marketing API</strong>. Click Customize and add each of these permissions (a missing one stops the
-          sign-in with "Invalid Scopes"):
+          Under Use cases, add the ones you need (they can't be removed later):
+          <ul>
+            <li>
+              For Meta Ads: <strong>Create &amp; manage ads with Marketing API</strong>.
+            </li>
+            <li>
+              For Social: <strong>Manage everything on your Page</strong>, <strong>Manage messaging &amp; content on Instagram</strong> (choose API setup with Facebook
+              Login), and <strong>Access the Threads API</strong> if you post to Threads.
+            </li>
+          </ul>
+          In each one, click Customize and add each of these permissions you use (a missing one stops the sign-in with "Invalid Scopes"):
           <Scopes scopes={props.scopes} />
         </li>
         <li>
@@ -464,12 +505,22 @@ function MetaSteps(props: { scopes: string[]; run: Run }) {
           Open Facebook Login for Business, then Settings (add that product first if it isn't there). Paste <Copyable text={META_RETURN_PAGE} /> under Valid OAuth Redirect
           URIs, then Save changes. That page hands the sign-in straight back to this computer and keeps nothing.
         </li>
-        <li>Keep yourself under App roles: until Meta reviews the app, only people with a role can sign in.</li>
+        <li>Keep yourself under App roles: until Meta reviews the app, only people with a role on it can sign in, to Pages they manage.</li>
         <li>Back in App settings, then Basic: copy the App ID, and the App secret (click Show), and paste both below.</li>
+        {props.threadsScopes.length > 0 && (
+          <li>
+            For Threads: open the Threads use case, Customize, and add these permissions:
+            <Scopes scopes={props.threadsScopes} />
+            In its Settings, paste <Copyable text={META_RETURN_PAGE} /> as the Redirect Callback URL and save. Under App roles, add each Threads profile you'll sign in
+            with as a Threads Tester; its owner accepts in the Threads app (Settings, Account, Website permissions). Then copy the Threads app ID and Threads app secret
+            from the use case's settings, and paste them below.
+          </li>
+        )}
       </ol>
       <div className="notice info small">
-        Ad accounts your own business owns work straight away. A client's ad accounts may need Meta's app review for your app first (Advanced Access to ads_read and
-        ads_management). Each sign-in lasts about 60 days, then you sign in again. Have a System User token? Skip all this: add Meta Ads with "Use an access token".
+        Development mode is enough for Pages and ad accounts you manage yourself. A client's accounts may need Meta's app review for your app first. A Meta Ads
+        sign-in lasts about 60 days; Social keeps its Pages connected until Facebook asks for a new sign-in, and renews Threads by itself. Have a System User token for
+        Meta Ads? Skip all this: add Meta Ads with "Use an access token".
       </div>
     </details>
   );

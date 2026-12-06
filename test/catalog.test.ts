@@ -18,7 +18,7 @@ describe("the catalog data", () => {
         "mollie", "paddle", "gocardless", "meta_ads", "pipeboard", "google", "microsoft",
         "tiktok_ads", "ahrefs", "semrush", "brevo", "kit", "mailerlite", "buffer", "intercom", "typeform", "jotform", "tally", "fireflies",
         "hootsuite", "metricool", "customerio", "similarweb", "dataforseo", "instantly", "lemlist", "hunter", "granola", "otter", "todoist", "vapi",
-        "vercel", "hubspot", "asana", "namecheap",
+        "vercel", "hubspot", "asana", "namecheap", "social",
       ].sort(),
     );
     // Google and Microsoft only as our own tools, signed in through our own apps: no servers of theirs.
@@ -41,6 +41,8 @@ describe("the catalog data", () => {
           // the app checks the key with its vendor.
           if (o.command === "ringkeeper-tools") {
             if (o.auth === "oauth") expect(o.fields.filter((f) => f.secret), `${s.id}/${o.id}`).toEqual([]);
+            // Social's accounts are connected after it's added, in its own window: no key here.
+            else if (o.accounts) expect(o.fields, `${s.id}/${o.id}`).toEqual([]);
             else expect(o.check, `${s.id}/${o.id}`).toBeTruthy();
             continue;
           }

@@ -14,6 +14,7 @@ import {
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
 import {
+  BUILTIN_TOOLS_COMMAND,
   EVERY_CLIENT_ID,
   TOOL_PREFIX_SEPARATOR,
   connectionFingerprint,
@@ -43,20 +44,34 @@ export const CLIENT_ARG = "ringkeeper_client";
 
 /**
  * What the person is asked before a deletion. The first line becomes the headline (after the
- * client's name); the rest is shown below it. What the AI sent is shown, shortened, so the
- * person can see what would go. It is shown on this computer only and never written to the log.
+ * client's name); the rest is shown below it. What the AI sent is shown as plain lines
+ * ("• id: c-1"), shortened, so the person can see what would go. It is shown on this computer
+ * only and never written to the log.
  */
 export function deleteQuestion(tool: string, args: Record<string, unknown>): string {
-  let sent = "";
-  try {
-    sent = JSON.stringify(args);
-  } catch {
-    sent = "";
+  const lines: string[] = [];
+  for (const [key, value] of Object.entries(args ?? {})) {
+    if (value === undefined || value === null || value === "") continue;
+    let shown: string;
+    if (typeof value === "string") shown = value;
+    else if (typeof value === "number" || typeof value === "boolean") shown = String(value);
+    else if (Array.isArray(value) && value.every((v) => typeof v === "string" || typeof v === "number")) shown = value.join(", ");
+    else {
+      try {
+        shown = JSON.stringify(value);
+      } catch {
+        continue;
+      }
+    }
+    if (shown.length > 160) shown = `${shown.slice(0, 160)}…`;
+    lines.push(`• ${key.replace(/_/g, " ")}: ${shown}`);
+    if (lines.length === 8) break;
   }
-  if (sent === "{}") sent = "";
-  if (sent.length > 400) sent = `${sent.slice(0, 400)}…`;
-  return `Let the AI run "${tool}"?\n\nIt looks like this deletes or removes something, and that usually can't be undone.${sent ? `\n\nWhat it sent: ${sent}` : ""}`;
+  return `Let the AI run "${tool}"?\n\nIt looks like this deletes or removes something, and that usually can't be undone.${lines.length ? `\n\nWhat it sent:\n${lines.join("\n")}` : ""}`;
 }
+
+/** Marks a built-in tool that asks the person itself before it deletes (packages/tools ASKS_FIRST_META). */
+const ASKS_FIRST_META = "ringkeeper/asks_first";
 const VERSION = "0.1.0";
 const UPSTREAM_WAIT_MS = 10_000;
 const MAX_TOOL_NAME = 64;
@@ -615,7 +630,11 @@ export class Gateway {
         `${active.name} is set to "Look only" in Ringkeeper Connect, so ${name} wasn't run and nothing was changed. Tell the user: they can change this on ${active.name}'s page in Ringkeeper Connect.`,
       );
     }
-    if (guard === "ask_delete" && kind === "delete") {
+    // A built-in tool that asks the person itself, in plainer words (Social's delete_post),
+    // isn't asked about twice. Only Ringkeeper Connect's own tools are trusted to say so.
+    const asksItself =
+      upstream.conn.kind !== "remote" && upstream.conn.command === BUILTIN_TOOLS_COMMAND && tool._meta?.[ASKS_FIRST_META] === true && !!this.opts.upstreamEnv?.approve;
+    if (guard === "ask_delete" && kind === "delete" && !asksItself) {
       const ask = this.opts.upstreamEnv?.approve;
       const allowed = ask
         ? await ask({ clientName: active.name, connectionName: connLabel, message: deleteQuestion(toolName, original) }).catch(() => false)

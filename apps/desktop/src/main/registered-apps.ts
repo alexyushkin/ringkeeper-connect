@@ -41,8 +41,8 @@ export function microsoftApp(id: string, clientId: string, tenant = "common", lo
 export const META_GRAPH = "https://graph.facebook.com/v27.0";
 
 /**
- * A Meta app (Facebook Login for Business, with the "Create & manage ads with ads MCP server"
- * use case) the agency made on Meta for Developers. There's no Ringkeeper Connect Meta app:
+ * A Meta app (Facebook Login for Business, with the ads use case for Meta Ads, and the Page,
+ * Instagram and Threads use cases for Social) the agency made on Meta for Developers. There's no Ringkeeper Connect Meta app:
  * its App secret would have to ship inside every copy, and Meta's secret controls the app.
  * Meta wants the App secret
  * for the token; it gives no way to renew a sign-in, so the first token is swapped for one
@@ -61,6 +61,30 @@ export function metaApp(id: string, appId: string, appSecret: string, graph = ME
     longLivedExchange: true,
   };
 }
+
+export const THREADS_AUTHORIZE = "https://threads.com/oauth/authorize";
+export const THREADS_GRAPH_ROOT = "https://graph.threads.com";
+
+/**
+ * The Threads side of the same Meta app: its "Access the Threads API" use case shows a Threads
+ * app ID and secret of its own. Threads only takes https return addresses, so it comes back
+ * through the same page as Meta. The first token lasts an hour; social.ts swaps it for one
+ * lasting 60 days (th_exchange_token) and renews that before it runs out.
+ */
+export function threadsApp(id: string, appId: string, appSecret: string, authorize = THREADS_AUTHORIZE, graphRoot = THREADS_GRAPH_ROOT): RegisteredApp {
+  return {
+    id,
+    clientId: appId,
+    clientSecret: appSecret,
+    authorizationEndpoint: authorize,
+    tokenEndpoint: `${graphRoot}/oauth/access_token`,
+    returnPage: META_RETURN_PAGE,
+    scopeSeparator: ",",
+  };
+}
+
+/** The id the Threads side of a Meta app goes by among the sign-in apps. */
+export const threadsAppIdOf = (metaAppId: string) => `${metaAppId}/threads`;
 
 /**
  * An app the agency made with a vendor whose own MCP server only lets registered apps in

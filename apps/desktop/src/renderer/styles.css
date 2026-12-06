@@ -447,6 +447,17 @@ p.muted {
 .choice input {
   width: auto;
 }
+/* A group of ordinary fields (the Threads app ID and secret): full-width, label above. */
+.choice.fields label.field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 0;
+}
+.choice.fields input {
+  width: 100%;
+}
 /* What the AI may do (a Google account): a long list of tick boxes, two columns where there's room. */
 .choice.access {
   display: grid;

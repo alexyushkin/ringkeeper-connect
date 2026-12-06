@@ -13,6 +13,7 @@
 // Each Google, Microsoft or Meta account picks the app it signs in through when it's added.
 import {
   ownAppSecretKey,
+  threadsSecretKey,
   slug,
   type ClientStore,
   type OwnAppRecord,
@@ -20,7 +21,10 @@ import {
   type RegisteredApp,
   type SecretStore,
 } from "@ringkeeper/gateway";
-import { GOOGLE_TOKEN_ENDPOINT, META_GRAPH, MICROSOFT_LOGIN, googleApp, mcpServerApp, metaApp, microsoftApp } from "./registered-apps.js";
+import { GOOGLE_TOKEN_ENDPOINT, META_GRAPH, MICROSOFT_LOGIN, googleApp, mcpServerApp, metaApp, microsoftApp, threadsApp, threadsAppIdOf } from "./registered-apps.js";
+import { SOCIAL_ACCOUNTS_SETTING } from "@ringkeeper/tools";
+import { parseAccounts } from "@ringkeeper/social";
+import { isSocial } from "./social.js";
 
 export class OwnAppsError extends Error {}
 
@@ -32,6 +36,8 @@ export interface OwnAppView {
   clientId: string;
   /** Microsoft: the directory it signs in to ("common" for any account). */
   tenant?: string;
+  /** Meta: the Threads app ID, when its Threads side is set up too (for Social). */
+  threadsAppId?: string;
   /** The tools that sign in through it, as "Acme > Google". */
   usedBy: string[];
 }
@@ -45,6 +51,12 @@ export interface OwnAppInput {
   clientSecret?: string;
   /** Microsoft only: a directory (tenant) ID or domain; empty for any account ("common"). */
   tenant?: string;
+  /**
+   * Meta only, optional: the Threads app ID and secret its Threads use case shows (for Social's
+   * Threads). On an edit: an empty secret keeps the saved one; an empty ID removes Threads.
+   */
+  threadsAppId?: string;
+  threadsAppSecret?: string;
 }
 
 const MOST_APPS = 20;
@@ -101,6 +113,20 @@ function cleanSecret(value: string, vendor: OwnAppVendor = "google"): string {
   if (!secret) throw new OwnAppsError("Paste the client secret too. Google shows it when you create the client (and under Clients > the client).");
   if (secret.length > 500) throw new OwnAppsError("That's too long to be a Google client secret.");
   return secret;
+}
+
+/** The Threads side of a Meta app: both or neither. Undefined ID: no Threads. */
+function cleanThreads(id: string | undefined, secret: string | undefined, saved: boolean): { id?: string; secret?: string } {
+  const appId = (id ?? "").trim();
+  const appSecret = (secret ?? "").replace(/\s+/g, "");
+  if (!appId) {
+    if (appSecret) throw new OwnAppsError("Paste the Threads app ID too: it's next to the Threads app secret in the Threads use case's settings.");
+    return {};
+  }
+  if (!/^\d{5,20}$/.test(appId)) throw new OwnAppsError("That isn't a Threads app ID: it's a long number, shown in the Threads use case's settings (not the Meta App ID).");
+  if (!appSecret && !saved) throw new OwnAppsError("Paste the Threads app secret too: it's next to the Threads app ID in the Threads use case's settings.");
+  if (appSecret && !/^[0-9a-f]{32}$/i.test(appSecret)) throw new OwnAppsError("That isn't a Threads app secret: it's 32 letters and digits, shown next to the Threads app ID.");
+  return { id: appId, ...(appSecret ? { secret: appSecret } : {}) };
 }
 
 function cleanTenant(value: string | undefined): string {
@@ -220,6 +246,8 @@ export class OwnApps {
       microsoftLogin?: string;
       /** Meta's Graph API and sign-in dialog unless a test says otherwise. */
       meta?: { graph: string; dialog: string };
+      /** Threads' sign-in page and API unless a test says otherwise. */
+      threads?: { authorize: string; graphRoot: string };
     },
   ) {
     this.sync();
@@ -231,8 +259,16 @@ export class OwnApps {
 
   private users(id: string): Array<{ clientId: string; connectionId: string; label: string }> {
     return this.deps.store.listAll().flatMap((c) =>
-      c.connections.filter((conn) => conn.oauthApp === id).map((conn) => ({ clientId: c.id, connectionId: conn.id, label: `${c.name} > ${conn.name}` })),
+      c.connections
+        .filter((conn) => conn.oauthApp === id || (isSocial(conn) && this.socialUses(c.id, conn.id, id)))
+        .map((conn) => ({ clientId: c.id, connectionId: conn.id, label: `${c.name} > ${conn.name}` })),
     );
+  }
+
+  /** Social keeps its sign-ins in its accounts, each noting the app it went through. */
+  private socialUses(clientId: string, connectionId: string, id: string): boolean {
+    const accounts = parseAccounts(this.deps.store.secretSetting(clientId, connectionId, SOCIAL_ACCOUNTS_SETTING));
+    return accounts.facebook?.app === id || accounts.threads?.app === threadsAppIdOf(id);
   }
 
   list(): OwnAppView[] {
@@ -242,6 +278,7 @@ export class OwnApps {
       name: r.name,
       clientId: r.clientId,
       ...(r.vendor === "microsoft" ? { tenant: r.tenant ?? "common" } : {}),
+      ...(r.threadsAppId ? { threadsAppId: r.threadsAppId } : {}),
       usedBy: this.users(r.id).map((u) => u.label),
     }));
   }
@@ -257,6 +294,9 @@ export class OwnApps {
       }
       const secret = this.secret(r.id);
       if (!secret) continue;
+      // Social's Threads sign-in: the same Meta app's Threads side, when it's set up.
+      const threadsSecret = r.vendor === "meta" && r.threadsAppId ? this.secret(r.id, threadsSecretKey(r.id)) : undefined;
+      if (threadsSecret) apps[threadsAppIdOf(r.id)] = threadsApp(threadsAppIdOf(r.id), r.threadsAppId!, threadsSecret, this.deps.threads?.authorize, this.deps.threads?.graphRoot);
       apps[r.id] =
         r.vendor === "meta"
           ? metaApp(r.id, r.clientId, secret, this.deps.meta?.graph, this.deps.meta?.dialog)
@@ -266,9 +306,9 @@ export class OwnApps {
     }
   }
 
-  private secret(id: string): string | undefined {
+  private secret(id: string, key = ownAppSecretKey(id)): string | undefined {
     try {
-      return this.deps.secrets.get(ownAppSecretKey(id));
+      return this.deps.secrets.get(key);
     } catch {
       return undefined; // this computer's secure storage isn't available
     }
@@ -302,12 +342,14 @@ export class OwnApps {
     if (theirs.length >= MOST_APPS) throw new OwnAppsError(`That's ${MOST_APPS} ${label} apps already. Remove one you don't use first.`);
     const same = theirs.find((r) => r.clientId === clientId);
     if (same) throw new OwnAppsError(`That ${label} app is already set up, as "${same.name}".`);
+    const threads = vendor === "meta" ? cleanThreads(input.threadsAppId, input.threadsAppSecret, false) : {};
     await this.check(vendor, clientId, (secret ?? tenant)!);
     const base = `${vendor}:${slug(name, "app", 30)}`;
     let id = base;
     for (let n = 2; records.some((r) => r.id === id); n++) id = `${base}_${n}`;
     if (secret) this.deps.secrets.set(ownAppSecretKey(id), secret);
-    this.deps.store.updateSettings({ ownApps: [...records, { id, vendor, name, clientId, ...(tenant ? { tenant } : {}) }] });
+    if (threads.secret) this.deps.secrets.set(threadsSecretKey(id), threads.secret);
+    this.deps.store.updateSettings({ ownApps: [...records, { id, vendor, name, clientId, ...(tenant ? { tenant } : {}), ...(threads.id ? { threadsAppId: threads.id } : {}) }] });
     this.sync();
     return this.list().find((a) => a.id === id)!;
   }
@@ -348,7 +390,21 @@ export class OwnApps {
     } else if (moved) {
       await this.check(vendor, clientId, tenant!);
     }
-    this.deps.store.updateSettings({ ownApps: records.map((r) => (r.id === id ? { ...r, name, clientId, ...(tenant ? { tenant } : {}) } : r)) });
+    let threadsAppId = current.threadsAppId;
+    if (vendor === "meta" && input.threadsAppId !== undefined) {
+      const sameApp = input.threadsAppId.trim() === current.threadsAppId;
+      const threads = cleanThreads(input.threadsAppId, input.threadsAppSecret, sameApp && !!this.secret(id, threadsSecretKey(id)));
+      threadsAppId = threads.id;
+      if (threads.secret) this.deps.secrets.set(threadsSecretKey(id), threads.secret);
+      if (!threads.id) this.deps.secrets.delete(threadsSecretKey(id));
+    }
+    this.deps.store.updateSettings({
+      ownApps: records.map((r) => {
+        if (r.id !== id) return r;
+        const { threadsAppId: _old, ...rest } = r;
+        return { ...rest, name, clientId, ...(tenant ? { tenant } : {}), ...(threadsAppId ? { threadsAppId } : {}) };
+      }),
+    });
     this.sync();
     // Tools already running renew their sign-in with the app they started with.
     if (newSecret) for (const u of users) this.deps.restart?.(u.clientId, u.connectionId);
@@ -364,6 +420,7 @@ export class OwnApps {
     }
     this.deps.store.updateSettings({ ownApps: records.filter((r) => r.id !== id) });
     this.deps.secrets.delete(ownAppSecretKey(id));
+    this.deps.secrets.delete(threadsSecretKey(id));
     this.sync();
   }
 }

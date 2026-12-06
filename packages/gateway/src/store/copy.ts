@@ -40,6 +40,9 @@ export interface CopyOwnApp {
   clientId: string;
   tenant?: string;
   secret?: string;
+  /** Meta only: its Threads app ID and secret, when it has them. */
+  threadsAppId?: string;
+  threadsSecret?: string;
 }
 
 export interface CopyPayload {

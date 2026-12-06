@@ -3,6 +3,7 @@ import { OwnApps } from "./OwnApps";
 import logo from "./assets/logo.png";
 import { AppsSection, FoundBanner, Setup } from "./Setup";
 import { AddFromCatalog, SignIn } from "./Catalog";
+import { SocialAccounts } from "./Social";
 import { KeyTest, keyExpiryWarning } from "./KeyTest";
 import { CLIENT_SEARCH_FROM } from "./search";
 import { Help } from "./Help";
@@ -13,7 +14,7 @@ import { clientGroups, copiedNote, needsAttention, type Attention } from "./clie
 import { MoveComputerDialog, SendToRingkeeperDialog } from "./MoveComputer";
 import { SupportDialog } from "./SupportDialog";
 import { signInEndWarning } from "../shared/key-expiry";
-import { EVERY_CLIENT_ID, updateStatusText, type AppState, type CatalogService, type ClientView, type ConnectionInput, type ConnectionView, type HostView, type RingkeeperApi, type Result } from "../shared/api";
+import { EVERY_CLIENT_ID, SOCIAL_SERVICE, updateStatusText, type AppState, type CatalogService, type ClientView, type ConnectionInput, type ConnectionView, type HostView, type RingkeeperApi, type Result } from "../shared/api";
 
 declare global {
   interface Window {
@@ -301,7 +302,9 @@ export function App() {
           <AttentionPanel
             items={attention}
             onOpen={(id) => setSelectedId(id)}
-            onFix={(a) => setDialog(a.fix === "signin" ? { kind: "signin", client: a.client, conn: a.conn } : editDialog(a.client, a.conn))}
+            onFix={(a) =>
+              setDialog(a.fix === "signin" ? (isSocialConn(a.conn) ? { kind: "social", client: a.client, conn: a.conn } : { kind: "signin", client: a.client, conn: a.conn }) : editDialog(a.client, a.conn))
+            }
           />
         ) : !selected ? (
           <Empty onAdd={() => setDialog({ kind: "add-client" })} onBringIn={() => setDialog({ kind: "move-computer", start: "bring-in" })} />
@@ -322,7 +325,7 @@ export function App() {
             pendingTools={(state.settings.pendingTools ?? []).filter((p) => p.clientId === selected.id).map((p) => p.toolId)}
             run={run}
             onBringIn={() => setShowSetup(true)}
-            onSignIn={(conn) => setDialog({ kind: "signin", client: selected, conn })}
+            onSignIn={(conn) => setDialog(isSocialConn(conn) ? { kind: "social", client: selected, conn } : { kind: "signin", client: selected, conn })}
             onEditConnection={(conn) => setDialog(editDialog(selected, conn))}
             onCopyConnection={(conn) => setDialog({ kind: "copy", client: selected, conn })}
             onRemoveConnection={(conn) => setDialog({ kind: "remove-connection", client: selected, conn })}
@@ -586,7 +589,9 @@ function ClientPanel(props: {
                 ? copiedNote(client, conn)
                 : conn.missingKeys.length
                 ? `Add ${conn.missingKeys.join(" and ")} with Edit to use it.`
-                : notSignedIn || s?.status === "needs_signin"
+                : isSocialConn(conn) && s?.status === "needs_signin"
+                  ? (s.problem ?? "Sign in again under Accounts.")
+                  : notSignedIn || s?.status === "needs_signin"
                   ? `Sign in with ${isEvery ? "your" : `${client.name}'s`} account to use it.`
                   : s?.problem;
             const chosen = actionsNote(conn, s);
@@ -628,6 +633,11 @@ function ClientPanel(props: {
                         Sign in
                       </button>
                     )
+                  )}
+                  {isSocialConn(conn) && !conn.off && !conn.copiedFrom && (
+                    <button className={s?.status === "needs_signin" ? "primary" : ""} onClick={() => props.onSignIn(conn)}>
+                      Accounts
+                    </button>
                   )}
                   {!conn.copiedFrom && <button onClick={() => props.onEditConnection(conn)}>Edit</button>}
                   <MoreMenu
@@ -672,6 +682,7 @@ type DialogState =
   | { kind: "restore" }
   | { kind: "add"; client: ClientView; toolId?: string }
   | { kind: "signin"; client: ClientView; conn: ConnectionView }
+  | { kind: "social"; client: ClientView; conn: ConnectionView }
   | { kind: "actions"; client: ClientView; conn: ConnectionView }
   | { kind: "move-every"; client: ClientView; conn: ConnectionView }
   | { kind: "move-client"; conn: ConnectionView }
@@ -768,6 +779,8 @@ function Dialogs(props: {
       );
     case "signin":
       return <SignIn client={dialog.client} connectionId={dialog.conn.id} name={dialog.conn.name} run={run} onClose={close} />;
+    case "social":
+      return <SocialAccounts client={dialog.client} connectionId={dialog.conn.id} name={dialog.conn.name} run={run} onClose={close} />;
     case "restore":
       return (
         <Confirm
@@ -806,6 +819,11 @@ function Dialogs(props: {
     case "support":
       return <SupportDialog client={dialog.client} conn={dialog.conn} onClose={close} />;
   }
+}
+
+/** Social: its accounts (Facebook, Threads, Bluesky) have a window of their own. */
+function isSocialConn(conn: ConnectionView): boolean {
+  return conn.kind === "local" && conn.command === "ringkeeper-tools" && conn.args[0] === SOCIAL_SERVICE;
 }
 
 function Modal(props: { title: string; children: React.ReactNode; onClose: () => void; wide?: boolean }) {
@@ -1024,8 +1042,11 @@ function BuiltInDialog(props: { client: ClientView; conn: ConnectionView; onClos
             <legend>What may the AI do?</legend>
             {access.map((a) => (
               <label key={a.id}>
-                <input type="checkbox" checked={ticked.has(a.id)} onChange={(e) => toggle(a.id, e.target.checked)} /> {a.label}
-                {a.note && <span className="hint"> {a.note}</span>}
+                <input type="checkbox" checked={ticked.has(a.id)} onChange={(e) => toggle(a.id, e.target.checked)} />
+                <span>
+                  {a.label}
+                  {a.note && <span className="hint">{a.note}</span>}
+                </span>
               </label>
             ))}
             {ticked.size === 0 && <span className="hint">Tick at least one.</span>}

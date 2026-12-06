@@ -115,8 +115,13 @@ describe("what the person is asked before a deletion", () => {
     const q = deleteQuestion("delete_contact", { id: "c-1" });
     expect(q.split("\n")[0]).toBe('Let the AI run "delete_contact"?');
     expect(q).toContain("usually can't be undone");
-    expect(q).toContain('What it sent: {"id":"c-1"}');
+    expect(q).toContain("What it sent:\n• id: c-1");
     expect(deleteQuestion("purge", {})).not.toContain("What it sent");
+    // Plain lines, not raw data: names read as words, lists as lists, nothing in braces.
+    const plain = deleteQuestion("delete_post", { account: "facebook:111", post_id: "111_222", tags: ["a", "b"], confirm: true, note: "" });
+    expect(plain).toContain("• account: facebook:111\n• post id: 111_222\n• tags: a, b\n• confirm: true");
+    expect(plain.split("What it sent:")[1]).not.toMatch(/[{}"]/);
+    expect(plain).not.toContain("note");
     const long = deleteQuestion("delete_many", { ids: "x".repeat(2000) });
     expect(long.length).toBeLessThan(700);
     expect(long.endsWith("…")).toBe(true);

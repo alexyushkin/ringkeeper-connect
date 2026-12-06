@@ -104,6 +104,13 @@ export interface OwnAppRecord {
   clientId: string;
   /** Microsoft only: the directory it signs in to ("common" for any account). */
   tenant?: string;
+  /** Meta only: the Threads app ID the same Meta app shows for its Threads use case (its secret is kept like the App secret, threadsSecretKey). */
+  threadsAppId?: string;
+}
+
+/** Where a Meta app's Threads app secret is kept. */
+export function threadsSecretKey(appId: string): string {
+  return `~apps/${appId}/threads-secret`;
 }
 
 export type OwnAppVendor = "google" | "microsoft" | "meta" | "hubspot" | "asana";
@@ -721,6 +728,25 @@ export class ClientStore {
     return this.viewConnection(client.connections[idx]!);
   }
 
+  /**
+   * A secret setting a built-in tool keeps for itself (Social's accounts and tokens), read in
+   * the app only. Undefined when it isn't saved.
+   */
+  secretSetting(clientId: string, connId: string, name: string): string | undefined {
+    const conn = this.connection(this.client(clientId), connId);
+    const v = fieldsOf(conn)[name];
+    return v && "secret" in v ? this.secrets.get(v.secret) : undefined;
+  }
+
+  /** Saves such a setting, encrypted with the keys (added to the connection if it wasn't there). */
+  setSecretSetting(clientId: string, connId: string, name: string, value: string): void {
+    const conn = this.connection(this.client(clientId), connId);
+    const key = this.secretKey(clientId, connId, name);
+    this.secrets.set(key, value);
+    fieldsOf(conn)[name] = { secret: key };
+    this.commit();
+  }
+
   removeConnection(clientId: string, connId: string): void {
     const client = this.client(clientId);
     client.connections = client.connections.filter((c) => c.id !== connId);
@@ -871,7 +897,8 @@ export class ClientStore {
       everyClient: (this.data.everyClient?.connections ?? []).map((x) => conn(EVERY_CLIENT_ID, x)),
       ownApps: (this.data.settings.ownApps ?? []).map((a) => {
         const secret = this.secrets.get(ownAppSecretKey(a.id));
-        return { ...a, ...(secret !== undefined ? { secret } : {}) };
+        const threadsSecret = a.threadsAppId ? this.secrets.get(threadsSecretKey(a.id)) : undefined;
+        return { ...a, ...(secret !== undefined ? { secret } : {}), ...(threadsSecret !== undefined ? { threadsSecret } : {}) };
       }),
     };
   }
@@ -900,9 +927,10 @@ export class ClientStore {
     const apps = this.data.settings.ownApps ?? [];
     for (const a of copy.ownApps) {
       if (apps.some((x) => x.id === a.id)) continue;
-      const { secret, ...record } = a;
-      apps.push({ id: record.id, vendor: record.vendor, name: record.name, clientId: record.clientId, ...(record.tenant ? { tenant: record.tenant } : {}) });
+      const { secret, threadsSecret, ...record } = a;
+      apps.push({ id: record.id, vendor: record.vendor, name: record.name, clientId: record.clientId, ...(record.tenant ? { tenant: record.tenant } : {}), ...(record.threadsAppId ? { threadsAppId: record.threadsAppId } : {}) });
       if (secret !== undefined) this.secrets.set(ownAppSecretKey(a.id), secret);
+      if (threadsSecret !== undefined && record.threadsAppId) this.secrets.set(threadsSecretKey(a.id), threadsSecret);
       result.ownApps.push(a.name);
     }
     if (result.ownApps.length) this.data.settings.ownApps = apps;

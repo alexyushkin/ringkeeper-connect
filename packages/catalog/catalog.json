@@ -2348,6 +2348,64 @@
       ]
     },
     {
+      "id": "social",
+      "name": "Social",
+      "group": "Social media",
+      "description": "Read, draft and publish posts on the client's Facebook Pages, Instagram, Threads and Bluesky, see how they did, and reply to comments.",
+      "tags": [
+        "Posts publicly"
+      ],
+      "beta": true,
+      "notes": [
+        "After adding it, connect the client's accounts: Sign in with Facebook (their Pages, and the Instagram accounts linked to them), Sign in with Threads, and Bluesky with an app password.",
+        "Facebook, Instagram and Threads sign in through a Meta app of your own: free, about 15 minutes to set up, and the steps are under \"Your own apps\".",
+        "Nothing is published without a draft you've seen: the AI shows it to you first, and Ringkeeper Connect asks you before each post goes out. Replies to comments go out straight away.",
+        "Facebook posts can be scheduled. Instagram, Threads and Bluesky can't schedule through their own tools, so those go out when you publish them."
+      ],
+      "options": [
+        {
+          "id": "accounts",
+          "label": "Connect the client's accounts",
+          "kind": "local",
+          "command": "ringkeeper-tools",
+          "args": [
+            "social"
+          ],
+          "accounts": true,
+          "scope": "business_management pages_show_list instagram_basic threads_basic",
+          "fields": [],
+          "access": [
+            {
+              "id": "read",
+              "label": "Read posts, comments and results",
+              "scope": "pages_read_engagement pages_read_user_content read_insights instagram_manage_insights threads_read_replies threads_manage_insights",
+              "default": true
+            },
+            {
+              "id": "comments",
+              "label": "Reply to and hide comments",
+              "scope": "pages_manage_engagement pages_read_user_content instagram_manage_comments threads_read_replies threads_manage_replies",
+              "default": true,
+              "note": "Replies go out publicly straight away."
+            },
+            {
+              "id": "post",
+              "label": "Draft and publish posts",
+              "scope": "pages_manage_posts pages_read_engagement instagram_content_publish threads_content_publish",
+              "default": true,
+              "note": "Ringkeeper Connect asks you before each post goes out."
+            },
+            {
+              "id": "delete",
+              "label": "Delete posts",
+              "scope": "pages_manage_posts instagram_manage_contents threads_delete",
+              "note": "A deleted post can't be brought back."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "pipeboard",
       "name": "Meta Ads (Pipeboard)",
       "group": "Marketing and email",
@@ -2565,7 +2623,7 @@
     {
       "id": "buffer",
       "name": "Buffer",
-      "group": "Marketing and email",
+      "group": "Social media",
       "description": "Plan and schedule the client's social posts in Buffer, and see how they did.",
       "tags": [
         "Posts publicly"
@@ -2589,7 +2647,7 @@
     {
       "id": "hootsuite",
       "name": "Hootsuite",
-      "group": "Marketing and email",
+      "group": "Social media",
       "description": "Draft, schedule and publish the client's social posts in Hootsuite.",
       "tags": [
         "Posts publicly"
@@ -2614,7 +2672,7 @@
     {
       "id": "metricool",
       "name": "Metricool",
-      "group": "Marketing and email",
+      "group": "Social media",
       "description": "See the client's social and ad results in Metricool, and create and edit scheduled posts.",
       "tags": [
         "Posts publicly"

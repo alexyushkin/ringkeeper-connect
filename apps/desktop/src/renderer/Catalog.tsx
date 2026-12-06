@@ -3,6 +3,7 @@ import { EVERY_CLIENT_ID, NOT_APPROVED, VENDOR_LABEL, type CatalogService, type 
 import { pickerGroups } from "./tool-order";
 import { OwnApps } from "./OwnApps";
 import { KeyTest } from "./KeyTest";
+import { SocialAccounts } from "./Social";
 
 type Run = <T>(p: Promise<Result<T>>) => Promise<{ value: T } | null>;
 const api = () => window.ringkeeper;
@@ -17,6 +18,8 @@ export function AddFromCatalog(props: { client: ClientView; run: Run; onAdvanced
   const [services, setServices] = useState<CatalogService[] | null>(null);
   const [service, setService] = useState<CatalogService | null>(null);
   const [signing, setSigning] = useState<{ connectionId: string; name: string } | null>(null);
+  // Social: its accounts are connected right after it's added.
+  const [accounts, setAccounts] = useState<{ connectionId: string; name: string } | null>(null);
   // "Your own Google (or Microsoft) apps", opened from that account's form; back to the form after.
   const [managingApps, setManagingApps] = useState<OwnAppVendor | null>(null);
 
@@ -40,6 +43,10 @@ export function AddFromCatalog(props: { client: ClientView; run: Run; onAdvanced
 
   if (signing) {
     return <SignIn client={props.client} connectionId={signing.connectionId} name={signing.name} run={props.run} onClose={props.onClose} />;
+  }
+
+  if (accounts) {
+    return <SocialAccounts client={props.client} connectionId={accounts.connectionId} name={accounts.name} run={props.run} onClose={props.onClose} />;
   }
 
   if (managingApps) {
@@ -85,6 +92,7 @@ export function AddFromCatalog(props: { client: ClientView; run: Run; onAdvanced
           onBack={() => setService(null)}
           onClose={props.onClose}
           onNeedsSignIn={(connectionId, name) => setSigning({ connectionId, name })}
+          onAccounts={(connectionId, name) => setAccounts({ connectionId, name })}
           onOwnApps={(vendor) => setManagingApps(vendor)}
         />
       )}
@@ -175,6 +183,8 @@ function ServiceForm(props: {
   onBack: () => void;
   onClose: () => void;
   onNeedsSignIn: (connectionId: string, name: string) => void;
+  /** A tool whose accounts are connected next (Social). */
+  onAccounts: (connectionId: string, name: string) => void;
   /** Opens "Your own Google apps" or "Your own Microsoft apps". */
   onOwnApps: (vendor: OwnAppVendor) => void;
 }) {
@@ -220,6 +230,7 @@ function ServiceForm(props: {
       return;
     }
     if (r.value.needsSignIn) props.onNeedsSignIn(r.value.connectionId, name);
+    else if (option.accounts) props.onAccounts(r.value.connectionId, name);
     else props.onClose();
   }
 
@@ -295,8 +306,12 @@ function ServiceForm(props: {
           <legend>What may the AI do?</legend>
           {option.access.map((a) => (
             <label key={a.id}>
-              <input type="checkbox" checked={ticked.has(a.id)} onChange={(e) => toggle(a.id, e.target.checked)} /> {a.label}
-              {a.note && <span className="hint"> {a.note}</span>}
+              <input type="checkbox" checked={ticked.has(a.id)} onChange={(e) => toggle(a.id, e.target.checked)} />
+              {/* The note goes under its label, not beside it (beside, both get squeezed). */}
+              <span>
+                {a.label}
+                {a.note && <span className="hint">{a.note}</span>}
+              </span>
             </label>
           ))}
           {nothingTicked && <span className="hint">Tick at least one.</span>}
@@ -382,7 +397,7 @@ function ServiceForm(props: {
           Back
         </button>
         <button type="submit" className="primary" disabled={busy || !name.trim() || unavailable || nothingTicked}>
-          {usesSignIn ? "Continue" : "Add tool"}
+          {usesSignIn || option.accounts ? "Continue" : "Add tool"}
         </button>
       </div>
     </form>
