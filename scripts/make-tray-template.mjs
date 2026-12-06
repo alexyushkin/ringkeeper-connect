@@ -1,6 +1,6 @@
 // macOS menu bar icons should be "template" images: black with transparency,
 // so macOS can tint them for light and dark menu bars. This turns the
-// Ringkeeper tray icon (from the ringkeeper repo) into one, keeping its shape.
+// tray icon (assets/tray@2x.png) into one, keeping its shape.
 //   node scripts/make-tray-template.mjs
 import fs from "node:fs";
 import zlib from "node:zlib";
@@ -74,12 +74,19 @@ function encode(width, height, px) {
 }
 
 const src = decode(fs.readFileSync(`${dir}/tray@2x.png`));
-// The icon is a bright ring and keys on a dark tile. Keep only the bright
-// parts as the shape (black, with opacity from brightness); the tile drops out.
+// The icon is a bright ring, cloud, plug and keys on a dark tile. Keep only the
+// bright parts as the shape (black, with opacity from the strongest colour, so the
+// purple half of the ring counts as much as the cyan); the tile, and its lit edge,
+// drop out.
 const black = Buffer.from(src.px);
+const edge = Math.round(src.width / 16);
 for (let i = 0; i < black.length; i += 4) {
-  const lum = 0.2126 * src.px[i] + 0.7152 * src.px[i + 1] + 0.0722 * src.px[i + 2];
-  const shape = Math.min(1, Math.max(0, (lum - 60) / 60));
+  const x = (i / 4) % src.width, y = Math.floor(i / 4 / src.width);
+  const corner = Math.round(src.width / 6); // the tile's rounded corners
+  const inCorner = (x < corner || x >= src.width - corner) && (y < corner || y >= src.height - corner);
+  const onEdge = inCorner || x < edge || y < edge || x >= src.width - edge || y >= src.height - edge;
+  const strongest = Math.max(src.px[i], src.px[i + 1], src.px[i + 2]);
+  const shape = onEdge ? 0 : Math.min(1, Math.max(0, (strongest - 110) / 80));
   black[i] = black[i + 1] = black[i + 2] = 0;
   black[i + 3] = Math.round(src.px[i + 3] * shape);
 }

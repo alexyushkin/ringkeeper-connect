@@ -4,6 +4,13 @@ What's new in each version of Ringkeeper Connect, in plain words. A release's pa
 shows its section under "What's new". Versions before 0.2.0-beta.16 are described on their
 [release pages](https://github.com/alexyushkin/ringkeeper-connect/releases).
 
+## 0.2.18
+
+- **A new icon of its own.** Ringkeeper Connect now has its own icon: the key ring with a cloud
+  and a plug, so it's easy to tell apart from Ringkeeper in the taskbar, the tray and the Mac menu
+  bar. Windows may show the old icon for a little while after updating, until it refreshes its
+  icon cache.
+
 ## 0.2.17
 
 - **New: Social (Beta).** One tool for a client's Facebook Pages, the Instagram business accounts
