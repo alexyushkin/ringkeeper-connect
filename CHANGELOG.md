@@ -4,6 +4,20 @@ What's new in each version of Ringkeeper Connect, in plain words. A release's pa
 shows its section under "What's new". Versions before 0.2.0-beta.16 are described on their
 [release pages](https://github.com/alexyushkin/ringkeeper-connect/releases).
 
+## 0.2.17
+
+- **New: Social (Beta).** One tool for a client's Facebook Pages, the Instagram business accounts
+  linked to them, Threads and Bluesky. The AI can read posts, comments and results, reply to and
+  hide comments, and draft posts. Nothing is posted until you've seen the draft and clicked Allow,
+  and deleting a post asks you first, naming the Page and quoting the post. Facebook, Instagram
+  and Threads sign in through a Meta app of your own ("Your own apps" has the steps); Bluesky
+  uses an app password. It's under the new "Social media" group in "Add a tool", with Buffer,
+  Hootsuite and Metricool.
+- **Clearer question before something is deleted.** For any tool, what the AI sent is now shown
+  as plain lines instead of raw text.
+- **"What may the AI do?" is easier to read.** Each choice's note now sits under it instead of
+  squeezed beside it.
+
 ## 0.2.16
 
 - **Google and Microsoft always sign in through an app of your own.** Ringkeeper Connect won't
