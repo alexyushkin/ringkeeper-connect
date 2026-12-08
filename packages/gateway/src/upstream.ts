@@ -5,7 +5,7 @@ import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotoc
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { ElicitRequestSchema, ToolListChangedNotificationSchema, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
+import { ElicitRequestSchema, ErrorCode, McpError, ToolListChangedNotificationSchema, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { OAuthError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { ClientConfig, ConnectionConfig } from "./config.js";
@@ -35,6 +35,8 @@ export interface UpstreamEnv {
    * (pausing ads). Resolves true only if they allowed it. Without it, such actions are refused.
    */
   approve?: (q: ApprovalRequest) => Promise<boolean>;
+  /** How long a program may take to start and list its tools (tests make it short). */
+  startTimeoutMs?: number;
 }
 
 /** An action waiting for the person's OK, and whose it is. */
@@ -49,6 +51,13 @@ const CALL_TIMEOUT_MS = 180_000;
 
 /** Restart a program whose access token has less than this left, so it never runs with an expired one. */
 const TOKEN_RENEW_BEFORE_MS = 2 * 60_000;
+
+/**
+ * How long a program may take to start and list its tools. Some download a lot the first time
+ * (Twilio, ElevenLabs and Namecheap have taken close to 2 minutes), so this is well past that.
+ * A call waits only part of it (see the gateway's startWaitMs); the start carries on behind.
+ */
+export const START_TIMEOUT_MS = 300_000;
 
 /** After a failed start, wait this long before trying again on the next request. */
 const RETRY_AFTER_MS = 30_000;
@@ -227,9 +236,10 @@ export class Upstream {
       }
     };
     try {
-      await client.connect(await this.makeTransport());
+      const timeout = this.env.startTimeoutMs ?? START_TIMEOUT_MS;
+      await client.connect(await this.makeTransport(), { timeout });
       this.client = client;
-      await this.refreshTools();
+      await this.refreshTools(timeout);
       this.status = "ready";
       this.log({ ev: "upstream_ready", client: this.owner.id, conn: this.conn.id, tools: this.tools.length });
     } catch (err) {
@@ -287,18 +297,21 @@ export class Upstream {
     if (this.conn.kind !== "remote" && /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|getaddrinfo|network|registry\.npmjs|Failed to fetch|failed to download/i.test(this.stderrTail)) {
       return `Couldn't download what ${who} needs to start. Check your internet connection, then try again.`;
     }
+    if (err instanceof McpError && err.code === ErrorCode.RequestTimeout) {
+      return `${who} took too long to start. It will try again the next time it's needed; if this keeps happening, check your internet connection.`;
+    }
     if (/Connection closed/i.test(String(err))) {
       return `${who} stopped right after starting. Check its settings under ${where}.`;
     }
     return `${who} isn't working right now. Check its settings under ${where}, then try again.`;
   }
 
-  private async refreshTools(): Promise<void> {
+  private async refreshTools(timeout = this.env.startTimeoutMs ?? START_TIMEOUT_MS): Promise<void> {
     if (!this.client) return;
     const tools: Tool[] = [];
     let cursor: string | undefined;
     do {
-      const page = await this.client.listTools(cursor ? { cursor } : {});
+      const page = await this.client.listTools(cursor ? { cursor } : {}, { timeout });
       tools.push(...page.tools);
       cursor = page.nextCursor;
     } while (cursor);

@@ -1,8 +1,12 @@
-# Ringkeeper: let each call name its client (plan, not started)
+# Ringkeeper: let each call name its client (built, not yet released)
 
 Ringkeeper Connect lets a call name the client it's for, so a scheduled task can work on one
-client while a chat works on another (0.2.20). This is the plan for the same thing in
-Ringkeeper, to pick up later. Nothing here has been built.
+client while a chat works on another (0.2.20). This was the plan for the same thing in
+Ringkeeper. It's now built there (services/passes.py `for_call`, migration 0046, the client's
+"AI apps may use this client without switching" setting, docs/passes.md), with two changes
+from the plan below: Ringkeeper has no archived clients, so only unknown ones are refused; and
+a client with several projects is used through its default project, if it has one. Connect's
+Email (IMAP) now comes over to Ringkeeper as a Mailbox set to Drafts only.
 
 ## How Ringkeeper works today
 

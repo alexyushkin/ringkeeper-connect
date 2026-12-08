@@ -4,6 +4,14 @@ What's new in each version of Ringkeeper Connect, in plain words. A release's pa
 shows its section under "What's new". Versions before 0.2.0-beta.16 are described on their
 [release pages](https://github.com/alexyushkin/ringkeeper-connect/releases).
 
+## 0.2.22
+
+- **Slow tools get time to start.** Some tools download a lot the first time they start
+  (Twilio, ElevenLabs and Namecheap can take close to 2 minutes). Ringkeeper Connect used to
+  give up after 1 minute and show the tool as not working until it was tried again; it now
+  waits up to 5 minutes. If one is still too slow, it says it took too long to start and tries
+  again the next time it's needed.
+
 ## 0.2.21
 
 - **Email (IMAP) reads mail and drafts replies.** The AI can now list a mailbox's folders, list

@@ -10,7 +10,7 @@ import { ToolListChangedNotificationSchema, type CallToolResult } from "@modelco
 import { Gateway, type GatewayTimings } from "../packages/gateway/src/gateway.js";
 import type { ClientConfig, GatewayConfig } from "../packages/gateway/src/config.js";
 import type { Activity, ClientGuard } from "../packages/gateway/src/guard.js";
-import type { ApprovalRequest } from "../packages/gateway/src/upstream.js";
+import { START_TIMEOUT_MS, type ApprovalRequest } from "../packages/gateway/src/upstream.js";
 import { chooseClient, resultLabel } from "../packages/gateway/src/which-client.js";
 import { mcpUrl, newToken } from "../packages/gateway/src/runtime.js";
 import { ClientStore } from "../packages/gateway/src/store/client-store.js";
@@ -125,7 +125,7 @@ async function freePort(): Promise<number> {
 const crm = (account: string, extra: string[] = []) => ({ id: "crm", name: "CRM", command: process.execPath, args: [fixture, "--service", "crm", "--account", account, ...extra] });
 const withCrm = (id: string, name: string, more: Partial<ClientConfig> = {}, extra: string[] = []): ClientConfig => ({ id, name, connections: [crm(name, extra)], ...more });
 
-async function start(clients: ClientConfig[], opts: { answer?: (q: ApprovalRequest) => boolean; timings?: Partial<GatewayTimings>; host?: string; requireClientArg?: boolean } = {}) {
+async function start(clients: ClientConfig[], opts: { answer?: (q: ApprovalRequest) => boolean; timings?: Partial<GatewayTimings>; host?: string; requireClientArg?: boolean; startTimeoutMs?: number } = {}) {
   const token = newToken();
   const asked: ApprovalRequest[] = [];
   const activity: Activity[] = [];
@@ -138,14 +138,17 @@ async function start(clients: ClientConfig[], opts: { answer?: (q: ApprovalReque
     onActivity: (a) => activity.push(a),
     log: (e) => events.push(e),
     ...(opts.timings ? { timings: opts.timings } : {}),
-    upstreamEnv: opts.answer
-      ? {
-          approve: async (q) => {
-            asked.push(q);
-            return opts.answer!(q);
-          },
-        }
-      : {},
+    upstreamEnv: {
+      ...(opts.answer
+        ? {
+            approve: async (q: ApprovalRequest) => {
+              asked.push(q);
+              return opts.answer!(q);
+            },
+          }
+        : {}),
+      ...(opts.startTimeoutMs ? { startTimeoutMs: opts.startTimeoutMs } : {}),
+    },
   });
   await gateway.start();
   cleanups.push(() => gateway.stop());
@@ -261,6 +264,15 @@ describe("starting another client's tools", () => {
     const r = await t.call("Globex", "crm__find_contacts");
     expect(r.isError).toBeFalsy();
     expect(text(r)).toContain("Globex contact");
+  });
+
+  it("gives a slow tool minutes to start, not the usual 60 seconds, and says so plainly when it's too slow", async () => {
+    // Twilio has taken close to 2 minutes to start the first time.
+    expect(START_TIMEOUT_MS).toBeGreaterThanOrEqual(240_000);
+    const t = await start([withCrm("acme", "Acme"), withCrm("globex", "Globex", {}, ["--start-delay", "3000"])], { timings: { startWaitMs: 10_000 }, startTimeoutMs: 500 });
+    const r = await t.call("Globex", "crm__find_contacts");
+    expect(r.isError).toBe(true);
+    expect(text(r)).toContain("CRM for Globex took too long to start. It will try again the next time it's needed");
   });
 
   it("says plainly when a tool is still starting after the wait, and runs nothing", async () => {
