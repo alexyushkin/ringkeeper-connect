@@ -106,7 +106,7 @@ describe("connections start on demand", () => {
     gateway.setActiveClient("Acme");
     expect(statusOf(gateway, "globex", "n8n")?.status).toBe("ready");
     gateway.sweep(Date.now() + 5000);
-    await new Promise((r) => setTimeout(r, 200));
+    for (let i = 0; i < 50 && statusOf(gateway, "globex", "n8n")?.status !== "idle"; i++) await new Promise((r) => setTimeout(r, 100));
     expect(statusOf(gateway, "globex", "n8n")?.status).toBe("idle");
     // And it comes back when needed.
     await c.callTool({ name: "ringkeeper_use_client", arguments: { client: "Globex" } });

@@ -28,6 +28,8 @@ export type CopyConnection =
 export interface CopyClient {
   name: string;
   guard?: ClientGuard;
+  /** AI apps must switch to it before using it (its "use without switching" is off). */
+  switchFirst?: true;
   pinned?: true;
   archived?: true;
   connections: CopyConnection[];
@@ -185,6 +187,7 @@ function isPayload(v: unknown): v is CopyPayload {
     c &&
     str(c.name, 200) &&
     (c.guard === undefined || isClientGuard(c.guard)) &&
+    (c.switchFirst === undefined || c.switchFirst === true) &&
     (c.pinned === undefined || c.pinned === true) &&
     (c.archived === undefined || c.archived === true) &&
     Array.isArray(c.connections) &&

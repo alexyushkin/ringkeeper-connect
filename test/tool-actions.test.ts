@@ -86,7 +86,7 @@ describe("the AI apps get only the chosen actions", () => {
     expect(await names()).toEqual(["crm__find_contacts"]);
     const r = await call("crm__update_contact", { id: "c1" });
     expect(r.isError).toBe(true);
-    expect(text(r)).toMatch(/isn't one of the actions chosen for CRM/);
+    expect(text(r)).toMatch(/isn't one of the actions chosen for Acme's CRM/);
     expect(text(r)).not.toMatch(/updated/);
     expect(gateway.connectionStatuses()[0]).toMatchObject({ tools: 3, offered: 1 });
   });
@@ -143,7 +143,7 @@ describe("tools for every client", () => {
 
     const listed = await (async () => (await (gateway as unknown as { listExposedTools: () => Promise<Array<{ name: string; description?: string }>> }).listExposedTools()))();
     expect(listed.find((t) => t.name === "helper__find_contacts")?.description).toMatch(/^\[Helper, for every client \(now Globex\), via Ringkeeper Connect\]/);
-    expect(text(await call("ringkeeper_list_clients"))).toMatch(/For every client \(whichever is active\): Helper/);
+    expect(text(await call("ringkeeper_list_clients"))).toMatch(/For every client \(whichever a call is for\): Helper/);
   });
 
   it("follow the active client's rules: a look-only client can't change anything with them", async () => {
@@ -327,8 +327,8 @@ describe("words and checks in the window", () => {
     const local = (id: string, args: string[]) => ({ kind: "local" as const, id, name: id, command: "npx", args, fields: [], missingKeys: [] });
     const remote = (id: string, url: string) => ({ kind: "remote" as const, id, name: id, url, fields: [], missingKeys: [] });
     const clients = [
-      { id: "acme", name: "Acme", active: true, guard: "ask_delete" as const, pinned: false, archived: false, connections: [local("pw", ["@playwright/mcp"])] },
-      { id: "globex", name: "Globex", active: false, guard: "ask_delete" as const, pinned: false, archived: false, connections: [local("playwright", ["@playwright/mcp"]), local("other", ["x"]), remote("s", "https://Search.example.com/mcp/")] },
+      { id: "acme", name: "Acme", active: true, guard: "ask_delete" as const, useWithoutSwitching: true, pinned: false, archived: false, connections: [local("pw", ["@playwright/mcp"])] },
+      { id: "globex", name: "Globex", active: false, guard: "ask_delete" as const, useWithoutSwitching: true, pinned: false, archived: false, connections: [local("playwright", ["@playwright/mcp"]), local("other", ["x"]), remote("s", "https://Search.example.com/mcp/")] },
     ];
     expect(sameToolIn(clients, clients[0]!.connections[0]!, "acme").map((x) => `${x.client.id}/${x.conn.id}`)).toEqual(["globex/playwright"]);
     expect(sameToolIn(clients, remote("q", "https://search.example.com/mcp"), "acme").map((x) => x.conn.id)).toEqual(["s"]);

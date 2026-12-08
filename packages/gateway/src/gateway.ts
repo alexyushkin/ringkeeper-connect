@@ -27,6 +27,7 @@ import { Upstream, type UpstreamEnv, type UpstreamStatus } from "./upstream.js";
 import { originalArguments, safeInputSchema } from "./schema-names.js";
 import { nullLogger, type Logger } from "./log.js";
 import { DEFAULT_GUARD, actionKind, offersAction, type ActionKind, type Activity } from "./guard.js";
+import { chooseClient, resultLabel } from "./which-client.js";
 import {
   META_CALL_TOOL,
   META_HELP,
@@ -34,7 +35,6 @@ import {
   META_SEARCH_TOOLS,
   META_USE_CLIENT,
   fixedModeTools,
-  metaTools,
   serverInstructions,
   toolModeFor,
   type ToolMode,
@@ -83,9 +83,35 @@ export interface GatewayTimings {
   sessionIdleMs: number;
   /** How often to check for both. */
   sweepMs: number;
+  /**
+   * How long a call waits for its tool to start. Claude Desktop gives up on a call after about
+   * 60 seconds, so this stays under it; Claude Code waits far longer (startWaitLongMs).
+   */
+  startWaitMs: number;
+  /** The same, for AI apps that wait longer (Claude Code). */
+  startWaitLongMs: number;
+  /** Most programs on this computer for clients other than the active one (MAX_OTHER_PROGRAMS). */
+  maxOtherPrograms: number;
 }
 
-const DEFAULT_TIMINGS: GatewayTimings = { upstreamIdleMs: 10 * 60_000, sessionIdleMs: 30 * 60_000, sweepMs: 60_000 };
+const DEFAULT_TIMINGS: GatewayTimings = {
+  upstreamIdleMs: 10 * 60_000,
+  sessionIdleMs: 30 * 60_000,
+  sweepMs: 60_000,
+  startWaitMs: 50_000,
+  startWaitLongMs: 180_000,
+  maxOtherPrograms: 12,
+};
+
+/** AI apps (clientInfo.name) known to wait minutes for a tool call, not about a minute. */
+const PATIENT_HOSTS = ["claude-code"];
+
+/**
+ * At most this many programs on this computer for clients other than the active one. Past it,
+ * the one used longest ago is stopped (it starts again when it's next needed). The active
+ * client's own keep running; web tools (n8n, Notion) aren't programs here and don't count.
+ */
+export const MAX_OTHER_PROGRAMS = DEFAULT_TIMINGS.maxOtherPrograms;
 
 /** Who changed the active client. */
 export type SwitchSource = { by: "app" } | { by: "ai"; host: string };
@@ -339,16 +365,35 @@ export class Gateway {
   /** Park idle connections of other clients and forget abandoned host sessions. */
   sweep(now = Date.now()): void {
     for (const u of this.upstreams) {
-      if (u.owner.id !== this.activeClientId && u.owner.id !== EVERY_CLIENT_ID && u.status === "ready" && now - u.lastUsed > this.timings.upstreamIdleMs) {
+      if (this.isOther(u) && u.status === "ready" && u.busy === 0 && now - u.lastUsed > this.timings.upstreamIdleMs) {
         void u.park().then(() => this.opts.onStatusChanged?.());
       }
     }
+    this.enforceProgramCap();
     for (const s of [...this.sessions.values()]) {
       if (!s.streamOpen && now - s.lastSeen > this.timings.sessionIdleMs) {
         this.log({ ev: "session_expired", session: short(s.id), host: s.hostName });
         this.sessions.delete(s.id);
         void s.transport.close().catch(() => {});
       }
+    }
+  }
+
+  /** A connection of a client that isn't the active one (not one every client gets). */
+  private isOther(u: Upstream): boolean {
+    return u.owner.id !== this.activeClientId && u.owner.id !== EVERY_CLIENT_ID;
+  }
+
+  /** Keep other clients' programs on this computer to MAX_OTHER_PROGRAMS: stop the ones used longest ago. */
+  private enforceProgramCap(): void {
+    const running = this.upstreams.filter((u) => this.isOther(u) && u.conn.kind !== "remote" && (u.status === "ready" || u.status === "starting"));
+    let over = running.length - this.timings.maxOtherPrograms;
+    if (over <= 0) return;
+    const parkable = running.filter((u) => u.status === "ready" && u.busy === 0).sort((a, b) => a.lastUsed - b.lastUsed);
+    for (const u of parkable) {
+      if (over-- <= 0) break;
+      this.log({ ev: "upstream_cap", client: u.owner.id, conn: u.conn.id });
+      void u.park().then(() => this.opts.onStatusChanged?.());
     }
   }
 
@@ -396,22 +441,56 @@ export class Gateway {
   }
 
   async listExposedTools(mode: ToolMode = "dynamic"): Promise<Tool[]> {
+    // Both modes can reach any client through search and call; dynamic hosts also get the active client's tools directly.
     if (mode === "fixed") return fixedModeTools(this.clientNames);
-    return [...metaTools(this.clientNames), ...(await this.activeClientTools())];
+    return [...fixedModeTools(this.clientNames), ...(await this.activeClientTools())];
+  }
+
+  /** A client's connections, then the ones every client gets. None for no client. */
+  private clientUpstreams(clientId: string | null | undefined): Upstream[] {
+    if (!clientId) return [];
+    return [...this.upstreams.filter((u) => u.owner.id === clientId), ...this.upstreams.filter((u) => u.owner.id === EVERY_CLIENT_ID)];
   }
 
   /** The active client's connections, then the ones every client gets. None while there's no client. */
   private activeUpstreams(): Upstream[] {
-    if (!this.activeClientId) return [];
-    return [...this.upstreams.filter((u) => u.owner.id === this.activeClientId), ...this.upstreams.filter((u) => u.owner.id === EVERY_CLIENT_ID)];
+    return this.clientUpstreams(this.activeClientId);
+  }
+
+  /** How long this AI app's call may wait for a tool to start. */
+  private startWait(from?: Session): number {
+    const host = from?.hostName ?? "";
+    return PATIENT_HOSTS.some((h) => host === h || host.startsWith(`${h}-`)) ? this.timings.startWaitLongMs : this.timings.startWaitMs;
+  }
+
+  /**
+   * Start a connection if it isn't running and wait for it, as long as the AI app waits for a
+   * call. Still starting after that (a first start that downloads it): say so plainly rather
+   * than fail, so the AI can simply try again.
+   */
+  private async waitForStart(u: Upstream, from?: Session): Promise<void> {
+    const wasOther = this.isOther(u) && u.status !== "ready";
+    await u.whenSettled(this.startWait(from));
+    if (wasOther) this.enforceProgramCap();
+    if (u.status === "starting") {
+      this.log({ ev: "refused_still_starting", client: u.owner.id, conn: u.conn.id });
+      throw new UserFacingError(
+        `${u.conn.name} for ${u.owner.id === EVERY_CLIENT_ID ? "every client" : u.owner.name} is still starting (the first start can take a few minutes while it downloads what it needs). Nothing was run. Try the same call again in a minute.`,
+      );
+    }
   }
 
   /** The active client's tools, prefixed and labelled, as a dynamic-mode host sees them. */
   private async activeClientTools(withClientArg = this.options.requireClientArg): Promise<Tool[]> {
     const client = this.activeClient;
     if (!client) return [];
-    const mine = this.activeUpstreams();
-    await Promise.all(mine.map((u) => u.whenSettled(UPSTREAM_WAIT_MS)));
+    return this.clientTools(client, withClientArg, UPSTREAM_WAIT_MS);
+  }
+
+  /** A client's tools, prefixed and labelled. Waits up to `waitMs` for its connections to start. */
+  private async clientTools(client: ClientConfig, withClientArg: boolean, waitMs: number): Promise<Tool[]> {
+    const mine = this.clientUpstreams(client.id);
+    await Promise.all(mine.map((u) => u.whenSettled(waitMs)));
     const tools: Tool[] = [];
     for (const u of mine) {
       if (u.status !== "ready") continue;
@@ -437,7 +516,7 @@ export class Gateway {
         [CLIENT_ARG]: {
           type: "string",
           description:
-            "The client this call is for, by name. It must be the active client; if the user means a different client, call ringkeeper_use_client first.",
+            `The client this call is for, by name: usually ${client.name}, the active client. Naming another client runs that client's tool of the same name without switching, if it has one; otherwise use ${META_SEARCH_TOOLS} and ${META_CALL_TOOL} with that client.`,
         },
       };
       inputSchema.required = [...(inputSchema.required ?? []).filter((r) => r !== CLIENT_ARG), CLIENT_ARG];
@@ -450,11 +529,16 @@ export class Gateway {
     };
   }
 
-  /** Plain lines about connections of the active client that aren't working. */
-  private activeProblems(): string[] {
-    return this.activeUpstreams()
+  /** Plain lines about a client's connections that aren't working. */
+  private problemsOf(clientId: string | null | undefined): string[] {
+    return this.clientUpstreams(clientId)
       .filter((u) => (u.status === "error" || u.status === "needs_key" || u.status === "needs_signin") && u.error)
       .map((u) => u.error!);
+  }
+
+  /** Plain lines about connections of the active client that aren't working. */
+  private activeProblems(): string[] {
+    return this.problemsOf(this.activeClientId);
   }
 
   async callTool(name: string, args: Record<string, unknown>, from?: Session): Promise<CallToolResult> {
@@ -473,20 +557,19 @@ export class Gateway {
         const how = from?.mode === "fixed" ? ` Find and run them with ${META_SEARCH_TOOLS} and ${META_CALL_TOOL}.` : "";
         const problems = this.activeProblems();
         return text(
-          `Now working with ${client.name}, in every chat of this app. Its tools: ${toolNames.join(", ") || "none yet"}.${how}` +
+          `${client.name} is now the active client, in every chat of this app: calls that don't name a client run for it. Its tools: ${toolNames.join(", ") || "none yet"}.${how}` +
             (problems.length ? `\nNot working right now: ${problems.join(" ")}` : ""),
         );
       }
-      if (name === META_SEARCH_TOOLS) return await this.searchTools(typeof args.query === "string" ? args.query : "");
+      if (name === META_SEARCH_TOOLS) return await this.searchTools(typeof args.query === "string" ? args.query : "", args.client, from);
       if (name === META_CALL_TOOL) {
-        const tool = typeof args.tool === "string" ? await this.resolveToolName(args.tool) : "";
         const toolArgs = (args.arguments && typeof args.arguments === "object" ? args.arguments : {}) as Record<string, unknown>;
-        return await this.callProxied(tool, toolArgs, { required: true, value: args.client }, from);
+        return await this.callProxied(typeof args.tool === "string" ? args.tool : "", toolArgs, { required: false, value: args.client, resolve: true }, from);
       }
       const forwarded = { ...args };
       const claimed = forwarded[CLIENT_ARG];
       delete forwarded[CLIENT_ARG];
-      return await this.callProxied(name, forwarded, { required: this.options.requireClientArg, value: claimed }, from);
+      return await this.callProxied(name, forwarded, { required: this.options.requireClientArg, value: claimed, resolve: false }, from);
     } catch (err) {
       if (err instanceof UserFacingError) return errorResult(err.message);
       this.log({ ev: "call_failed", tool: name, error: String(err).slice(0, 300) });
@@ -500,30 +583,37 @@ export class Gateway {
     return active;
   }
 
-  /** Accept "list_bases" as well as "airtable_main__list_bases" when it's unambiguous in the active client. */
-  private async resolveToolName(tool: string): Promise<string> {
+  /** Accept "list_bases" as well as "airtable_main__list_bases" when it's unambiguous for the client. */
+  private async resolveToolName(tool: string, clientId: string, from?: Session): Promise<string> {
     if (tool.includes(TOOL_PREFIX_SEPARATOR)) return tool;
-    const mine = this.activeUpstreams();
-    await Promise.all(mine.map((u) => u.whenSettled(UPSTREAM_WAIT_MS)));
+    const mine = this.clientUpstreams(clientId);
+    await Promise.all(mine.map((u) => u.whenSettled(this.startWait(from))));
     const matches = mine.filter((u) => u.tools.some((t) => t.name === tool && offersAction(u.conn.actions, t)));
     return matches.length === 1 ? `${matches[0]!.conn.id}${TOOL_PREFIX_SEPARATOR}${tool}` : tool;
   }
 
-  private async searchTools(query: string): Promise<CallToolResult> {
-    const client = this.requireActive();
+  private async searchTools(query: string, named: unknown, from?: Session): Promise<CallToolResult> {
+    const choice = chooseClient(this.config, this.activeClientId, named);
+    if (!choice.ok) {
+      this.log({ ev: `refused_${choice.reason}`, tool: META_SEARCH_TOOLS });
+      throw new UserFacingError(choice.message);
+    }
+    const { client, notActive, active } = choice;
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const all = await this.activeClientTools(false);
+    // Another client's tools may not be running yet: wait for them as long as this AI app waits.
+    const wait = notActive ? this.startWait(from) : UPSTREAM_WAIT_MS;
+    const all = await this.clientTools(client, false, wait);
+    if (notActive) this.enforceProgramCap();
+    const starting = this.clientUpstreams(client.id).filter((u) => u.status === "starting").map((u) => u.conn.name);
     const hits = all.filter((t) => {
       const hay = `${t.name} ${t.description ?? ""}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     });
     const shown = hits.length ? hits : all;
-    const header =
-      hits.length || !words.length
-        ? `Tools for ${client.name} (the active client):`
-        : `No ${client.name} tool matched "${query}", so here are all of them:`;
+    const whose = notActive ? `${client.name} (not the active client; the active client is ${active?.name ?? "none"})` : `${client.name} (the active client)`;
+    const header = hits.length || !words.length ? `Tools for ${whose}:` : `No ${client.name} tool matched "${query}", so here are all of them, for ${whose}:`;
     const list = shown.map((t) => ({ name: t.name, description: t.description, arguments: t.inputSchema }));
-    const problems = this.activeProblems();
+    const problems = this.problemsOf(client.id);
     return {
       content: [
         { type: "text", text: `[Client: ${client.name}]` },
@@ -531,6 +621,7 @@ export class Gateway {
           type: "text",
           text:
             `${header}\n${JSON.stringify(list, null, 1)}\n\nRun one with ${META_CALL_TOOL} (client: "${client.name}").` +
+            (starting.length ? `\nStill starting (try again in a minute for these): ${starting.join(", ")}.` : "") +
             (problems.length ? `\nNot working right now (tell the user; don't use another connector instead): ${problems.join(" ")}` : ""),
         },
       ],
@@ -539,95 +630,94 @@ export class Gateway {
   }
 
   private async callProxied(
-    name: string,
+    rawName: string,
     args: Record<string, unknown>,
-    claim: { required: boolean; value: unknown },
+    claim: { required: boolean; value: unknown; resolve: boolean },
     from?: Session,
   ): Promise<CallToolResult> {
-    const active = this.requireActive();
+    const sepAt = rawName.indexOf(TOOL_PREFIX_SEPARATOR);
+    const claimed = typeof claim.value === "string" ? claim.value.trim() : "";
+    if (claim.required && !claimed) {
+      const active = this.requireActive();
+      this.log({ ev: "refused_client_arg_missing", tool: rawName, active: active.id });
+      throw new UserFacingError(`Say which client this is for (the active client is ${active.name}).`);
+    }
+    const choice = chooseClient(this.config, this.activeClientId, claimed);
+    if (!choice.ok) {
+      this.log({ ev: `refused_${choice.reason}`, tool: rawName, active: this.activeClientId, claimed });
+      if (choice.client) {
+        // Kept in "What AI apps did", under the client it was for, so the user sees what was asked.
+        const connId = sepAt > 0 ? rawName.slice(0, sepAt) : "";
+        const conn = [...choice.client.connections, ...(this.config.everyClient ?? [])].find((c) => c.id === connId);
+        const toolName = sepAt > 0 ? rawName.slice(sepAt + TOOL_PREFIX_SEPARATOR.length) : rawName;
+        this.noteActivity({ clientId: choice.client.id, connectionId: connId, connectionName: conn?.name ?? connId, tool: toolName, kind: actionKind({ name: toolName }), from, outcome: "switch_first", notActive: true });
+      }
+      throw new UserFacingError(choice.message);
+    }
+    const { client, notActive, active } = choice;
+    const name = claim.resolve ? await this.resolveToolName(rawName, client.id, from) : rawName;
     const sep = name.indexOf(TOOL_PREFIX_SEPARATOR);
     const connId = sep > 0 ? name.slice(0, sep) : "";
     const toolName = sep > 0 ? name.slice(sep + TOOL_PREFIX_SEPARATOR.length) : name;
-    const upstream = this.activeUpstreams().find((u) => u.conn.id === connId);
-    // A host may call a tool it remembers before that connection finished starting.
-    if (upstream) await upstream.whenSettled(UPSTREAM_WAIT_MS);
+    const upstream = this.clientUpstreams(client.id).find((u) => u.conn.id === connId);
+    // Not running yet (another client's tool, or one that stopped when unused): wait for it to start.
+    if (upstream) await this.waitForStart(upstream, from);
 
     if (upstream && (upstream.status === "error" || upstream.status === "needs_key" || upstream.status === "needs_signin")) {
-      this.log({ ev: "refused_connection_not_working", tool: name, client: active.id, status: upstream.status });
-      throw new UserFacingError(`${upstream.error} Nothing was run. Don't use another connector for ${active.name}'s data instead.`);
+      this.log({ ev: "refused_connection_not_working", tool: name, client: client.id, status: upstream.status });
+      throw new UserFacingError(`${upstream.error} Nothing was run. Don't use another connector for ${client.name}'s data instead.`);
     }
 
     if (!upstream) {
       // Turned off by the user: say so, rather than "no such tool".
-      const off = [...active.connections, ...(this.config.everyClient ?? [])].find((c) => c.id === connId && c.off);
+      const off = [...client.connections, ...(this.config.everyClient ?? [])].find((c) => c.id === connId && c.off);
       if (off) {
-        this.log({ ev: "refused_connection_off", tool: name, client: active.id });
+        this.log({ ev: "refused_connection_off", tool: name, client: client.id });
         throw new UserFacingError(
-          `${off.name} is turned off in Ringkeeper Connect, so ${name} wasn't run. Tell the user: they can turn it on in Ringkeeper Connect. Don't use another connector instead.`,
+          `${off.name} is turned off in Ringkeeper Connect for ${client.name}, so ${name} wasn't run. Tell the user: they can turn it on in Ringkeeper Connect. Don't use another connector instead.`,
         );
       }
     }
     const hidden = upstream?.tools.find((t) => t.name === toolName && !offersAction(upstream.conn.actions, t));
     if (upstream && hidden) {
-      this.log({ ev: "refused_action_not_offered", tool: name, client: active.id });
+      this.log({ ev: "refused_action_not_offered", tool: name, client: client.id });
       throw new UserFacingError(
-        `${name} isn't one of the actions chosen for ${upstream.conn.name} in Ringkeeper Connect, so it wasn't run. Tell the user: they can choose its actions in Ringkeeper Connect. Don't use another connector instead.`,
+        `${name} isn't one of the actions chosen for ${client.name}'s ${upstream.conn.name} in Ringkeeper Connect, so it wasn't run. Tell the user: they can choose its actions in Ringkeeper Connect. Don't use another connector instead.`,
       );
     }
 
     if (!upstream || !upstream.tools.some((t) => t.name === toolName)) {
       // Don't start other clients' connections just to explain; their names are enough.
-      const elsewhere = this.upstreams.find((u) => u.owner.id !== active.id && u.owner.id !== EVERY_CLIENT_ID && u.conn.id === connId);
-      this.log({ ev: "refused_not_in_active_client", tool: name, active: active.id, owner: elsewhere?.owner.id });
+      const elsewhere = this.upstreams.find((u) => u.owner.id !== client.id && u.owner.id !== EVERY_CLIENT_ID && u.conn.id === connId);
+      this.log({ ev: "refused_no_such_tool", tool: name, client: client.id, owner: elsewhere?.owner.id });
       if (elsewhere) {
         throw new UserFacingError(
-          `${name} belongs to ${elsewhere.owner.name}, but the active client is ${active.name}. Call ringkeeper_use_client with "${elsewhere.owner.name}" first.`,
+          `${client.name} has no tool called ${name}; it belongs to ${elsewhere.owner.name}. Nothing was run. To run it for ${elsewhere.owner.name}, call ${META_CALL_TOOL} with client "${elsewhere.owner.name}" (no need to switch).`,
         );
       }
       throw new UserFacingError(
-        `${active.name} has no tool called ${name || "that"}. Call ${META_SEARCH_TOOLS} or ${META_LIST_CLIENTS} to see what's available, and don't use another connector instead.`,
+        `${client.name} has no tool called ${name || "that"}. Call ${META_SEARCH_TOOLS} with client "${client.name}" to see what's available, and don't use another connector instead.`,
       );
     }
 
     const tool = upstream.tools.find((t) => t.name === toolName)!;
     const kind = actionKind(tool);
     const shared = upstream.owner.id === EVERY_CLIENT_ID;
-    // A tool for every client runs for the active client, so it's listed, and asked about, under that client.
+    // A tool for every client runs for the client the call is for, so it's listed, and asked about, under that client.
     const connLabel = shared ? `${upstream.conn.name} (for every client)` : upstream.conn.name;
-    const note = (outcome: Activity["outcome"]): void => {
-      try {
-        this.opts.onActivity?.({ at: Date.now(), clientId: active.id, connectionId: upstream.conn.id, connectionName: connLabel, tool: toolName, kind, app: hostLabel(from?.hostName), outcome });
-      } catch {
-        // Keeping the list must never break a call.
-      }
-    };
-
-    if (claim.required) {
-      const claimed = claim.value;
-      if (typeof claimed !== "string" || claimed.trim() === "") {
-        this.log({ ev: "refused_client_arg_missing", tool: name, active: active.id });
-        throw new UserFacingError(`Say which client this is for (the active client is ${active.name}).`);
-      }
-      const claimedClient = findClient(this.config, claimed);
-      if (!claimedClient || claimedClient.id !== active.id) {
-        this.log({ ev: "refused_client_arg_mismatch", tool: name, active: active.id, claimed });
-        note("wrong_client");
-        throw new UserFacingError(
-          `This call says it's for "${claimed}", but the active client is ${active.name}. Nothing was run. If you meant ${claimed}, call ringkeeper_use_client first.`,
-        );
-      }
-    }
+    const note = (outcome: Activity["outcome"]): void =>
+      this.noteActivity({ clientId: client.id, connectionId: upstream.conn.id, connectionName: connLabel, tool: toolName, kind, from, outcome, notActive });
 
     const schema = tool.inputSchema;
     const original = schema ? (originalArguments(args, safeInputSchema(schema).map) as Record<string, unknown>) : args;
 
-    // What this client allows. Ordinary changes are left to the AI app's own permission mode.
-    const guard = active.guard ?? DEFAULT_GUARD;
+    // What this client allows (the client the call is for, not the active one). Ordinary changes are left to the AI app's own permission mode.
+    const guard = client.guard ?? DEFAULT_GUARD;
     if (guard === "look_only" && kind !== "read") {
-      this.log({ ev: "refused_look_only", tool: name, client: active.id, kind });
+      this.log({ ev: "refused_look_only", tool: name, client: client.id, kind });
       note("look_only");
       throw new UserFacingError(
-        `${active.name} is set to "Look only" in Ringkeeper Connect, so ${name} wasn't run and nothing was changed. Tell the user: they can change this on ${active.name}'s page in Ringkeeper Connect.`,
+        `${client.name} is set to "Look only" in Ringkeeper Connect, so ${name} wasn't run and nothing was changed. Tell the user: they can change this on ${client.name}'s page in Ringkeeper Connect.`,
       );
     }
     // A built-in tool that asks the person itself, in plainer words (Social's delete_post),
@@ -637,20 +727,20 @@ export class Gateway {
     if (guard === "ask_delete" && kind === "delete" && !asksItself) {
       const ask = this.opts.upstreamEnv?.approve;
       const allowed = ask
-        ? await ask({ clientName: active.name, connectionName: connLabel, message: deleteQuestion(toolName, original) }).catch(() => false)
+        ? await ask({ clientName: client.name, connectionName: connLabel, message: deleteQuestion(toolName, original) }).catch(() => false)
         : false;
       if (!allowed) {
-        this.log({ ev: "refused_delete_not_allowed", tool: name, client: active.id, asked: !!ask });
+        this.log({ ev: "refused_delete_not_allowed", tool: name, client: client.id, asked: !!ask });
         note("not_allowed");
         throw new UserFacingError(
           ask
-            ? `The user didn't allow ${name} for ${active.name} in Ringkeeper Connect (it asks before anything is deleted). Nothing was deleted. Don't try another way: ask the user.`
-            : `${name} would delete something for ${active.name}, and Ringkeeper Connect couldn't ask the user first. Nothing was deleted.`,
+            ? `The user didn't allow ${name} for ${client.name} in Ringkeeper Connect (it asks before anything is deleted). Nothing was deleted. Don't try another way: ask the user.`
+            : `${name} would delete something for ${client.name}, and Ringkeeper Connect couldn't ask the user first. Nothing was deleted.`,
         );
       }
     }
 
-    this.log({ ev: "call_proxied", tool: name, client: active.id, kind });
+    this.log({ ev: "call_proxied", tool: name, client: client.id, kind, notActive });
     let result: CallToolResult;
     try {
       result = await upstream.callTool(toolName, original);
@@ -659,7 +749,16 @@ export class Gateway {
       throw err;
     }
     note(result.isError ? "failed" : "ran");
-    return labelResult(result, active, shared ? `${upstream.conn.name}, for every client` : upstream.conn.name);
+    return labelResult(result, client, shared ? `${upstream.conn.name}, for every client` : upstream.conn.name, notActive, active);
+  }
+
+  private noteActivity(a: Omit<Activity, "at" | "app" | "notActive"> & { from?: Session; notActive: boolean }): void {
+    const { from, notActive, ...rest } = a;
+    try {
+      this.opts.onActivity?.({ at: Date.now(), ...rest, app: hostLabel(from?.hostName), ...(notActive ? { notActive: true as const } : {}) });
+    } catch {
+      // Keeping the list must never break a call.
+    }
   }
 
   private listClientsResult(): CallToolResult {
@@ -673,10 +772,10 @@ export class Gateway {
           .map((x) => {
             if (x.off) return `${x.name}: turned off`;
             const u = this.upstreams.find((up) => up.owner.id === c.id && up.conn.id === x.id);
-            return isActive && u ? `${x.name}: ${statusWord(u.status)}` : x.name;
+            return u && (isActive || u.status !== "idle") ? `${x.name}: ${statusWord(u.status)}` : x.name;
           })
           .join(", ") || "no connections yet";
-      return `${isActive ? "* " : "  "}${c.name} (${conns})${isActive ? " ← active" : ""}`;
+      return `${isActive ? "* " : "  "}${c.name} (${conns})${isActive ? " ← active" : c.switchFirst ? " (switch to it first)" : ""}`;
     });
     const every = (this.config.everyClient ?? []).map((x) => {
       if (x.off) return `${x.name}: turned off`;
@@ -686,8 +785,9 @@ export class Gateway {
     const problems = this.activeProblems();
     return text(
       `Clients in Ringkeeper Connect:\n${lines.join("\n")}` +
-        (every.length ? `\n\nFor every client (whichever is active): ${every.join(", ")}` : "") +
-        `\n\nSwitch with ringkeeper_use_client. Switching applies to every chat in this app.` +
+        (every.length ? `\n\nFor every client (whichever a call is for): ${every.join(", ")}` : "") +
+        `\n\nTo work on a client, name it as client on ${META_SEARCH_TOOLS} and ${META_CALL_TOOL}: that doesn't switch, so other chats aren't affected` +
+        ` (except clients marked "switch to it first"). Calls that don't name a client run for the active one. ${META_USE_CLIENT} changes the active client for every chat in this app: only switch when the user asks.` +
         (problems.length ? `\n\n${problems.join("\n")}` : ""),
     );
   }
@@ -903,8 +1003,8 @@ export class Gateway {
 
 export class UserFacingError extends Error {}
 
-function labelResult(result: CallToolResult, client: ClientConfig, connName: string): CallToolResult {
-  const label = { type: "text" as const, text: `[Client: ${client.name} · ${connName}]` };
+function labelResult(result: CallToolResult, client: ClientConfig, connName: string, notActive = false, active?: ClientConfig): CallToolResult {
+  const label = { type: "text" as const, text: resultLabel(client, connName, notActive, active) };
   return {
     ...result,
     content: [label, ...(result.content ?? [])],

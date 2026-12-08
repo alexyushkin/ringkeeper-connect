@@ -88,8 +88,10 @@ describe("gateway over HTTP", () => {
     expect(await toolNames(c)).toEqual([
       "n8n_main__get_workflow",
       "n8n_main__list_workflows",
+      "ringkeeper_call_tool",
       "ringkeeper_help",
       "ringkeeper_list_clients",
+      "ringkeeper_search_tools",
       "ringkeeper_use_client",
     ]);
   });
@@ -116,7 +118,7 @@ describe("gateway over HTTP", () => {
     await c.listTools();
     const changed = waitForListChanged(c);
     const reply = texts(await c.callTool({ name: "ringkeeper_use_client", arguments: { client: "globex" } }));
-    expect(reply[0]).toContain("Now working with Globex");
+    expect(reply[0]).toContain("Globex is now the active client");
     await changed;
     expect(await toolNames(c)).toContain("airtable_main__list_bases");
     const out = texts(await c.callTool({ name: "n8n_main__list_workflows", arguments: {} }));
@@ -134,15 +136,15 @@ describe("gateway over HTTP", () => {
     expect(await toolNames(c)).toContain("airtable_main__list_bases");
   });
 
-  it("refuses a tool that belongs to another client, and says how to fix it", async () => {
+  it("refuses a tool the client doesn't have, and says which client has it", async () => {
     const { gateway, token } = await startGateway();
     const c = await httpClient(gateway.port, token);
     const res = (await c.callTool({ name: "airtable_main__list_bases", arguments: {} })) as CallToolResult;
     expect(res.isError).toBe(true);
-    expect(texts(res)[0]).toMatch(/belongs to Globex.*active client is Acme/);
+    expect(texts(res)[0]).toMatch(/Acme has no tool called airtable_main__list_bases; it belongs to Globex.*client "Globex"/);
   });
 
-  it("with the client argument on, rejects missing or mismatched clients and accepts the right one", async () => {
+  it("with the client argument on, rejects a missing client and runs for the client named", async () => {
     const { gateway, token } = await startGateway();
     const c = await httpClient(gateway.port, token);
     const changed = waitForListChanged(c);
@@ -154,10 +156,16 @@ describe("gateway over HTTP", () => {
     const missing = (await c.callTool({ name: "n8n_main__list_workflows", arguments: {} })) as CallToolResult;
     expect(missing.isError).toBe(true);
 
-    const wrong = (await c.callTool({ name: "n8n_main__list_workflows", arguments: { [CLIENT_ARG]: "Globex" } })) as CallToolResult;
-    expect(wrong.isError).toBe(true);
-    expect(texts(wrong)[0]).toContain("Nothing was run");
-    expect(texts(wrong).join(" ")).not.toContain("lead intake");
+    // Another client with the same tool: its own, without switching, and the result says so.
+    const other = texts(await c.callTool({ name: "n8n_main__list_workflows", arguments: { [CLIENT_ARG]: "Globex" } }));
+    expect(other[0]).toBe("[Client: Globex · n8n]\nRan for Globex; the active client is Acme.");
+    expect(other.join(" ")).toContain("Globex lead intake");
+    expect(other.join(" ")).not.toContain("Acme lead intake");
+    expect(gateway.activeClient?.id).toBe("acme");
+
+    const unknown = (await c.callTool({ name: "n8n_main__list_workflows", arguments: { [CLIENT_ARG]: "Initech" } })) as CallToolResult;
+    expect(unknown.isError).toBe(true);
+    expect(texts(unknown)[0]).toContain("There's no client called");
 
     const right = texts(await c.callTool({ name: "n8n_main__list_workflows", arguments: { [CLIENT_ARG]: "acme" } }));
     expect(right[1]).toContain("Acme lead intake");

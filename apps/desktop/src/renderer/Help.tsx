@@ -21,8 +21,8 @@ export function Help(props: { hosts: HostView[]; onClose: () => void }) {
           <summary>What it does</summary>
           <p>
             Your AI apps (Claude Desktop, Cursor, Claude Code and others) connect to Ringkeeper Connect once. Ringkeeper Connect holds each client's
-            tools, like their n8n, Airtable or Notion, and gives the AI apps the tools of one client at a time: the active client. Switch client and
-            every AI app works with that client's accounts, so one client's data never ends up in another's.
+            tools, like their n8n, Airtable or Notion. Every action the AI takes is for one client, with that client's own accounts, so one client's
+            data never ends up in another's. The AI names the client; when it doesn't, the action is for the active client.
           </p>
         </details>
 
@@ -30,10 +30,21 @@ export function Help(props: { hosts: HostView[]; onClose: () => void }) {
           <summary>Clients and the active client</summary>
           <ul>
             <li>Each client has its own tools and its own keys or sign-ins.</li>
-            <li>The active client is the one every AI app is working with right now, in every chat. Switch in Ringkeeper Connect, or ask the AI to switch.</li>
             <li>
-              "Ask AI apps to name the client on every action" (recommended) makes the AI say which client each action is for. If it names a different
-              client than the active one, nothing is run.
+              The active client is the default: an action that doesn't name a client is for it, in every chat. Switch in Ringkeeper Connect, or ask
+              the AI to switch. Switching changes every chat, so the AI only switches when you ask.
+            </li>
+            <li>
+              Several clients at once: the AI can name a client on an action, and it runs for that client without switching. A scheduled task can
+              work on one client while your chat is on another. The result says when it ran for a client that isn't the active one.
+            </li>
+            <li>
+              "AI apps may use this client without switching", on each client's page, is on by default. Turn it off for a client the AI should only
+              use while it's active.
+            </li>
+            <li>
+              "Ask AI apps to name the client on every action" (recommended) makes the AI say which client each action is for, so nothing runs for the
+              active client by mistake.
             </li>
             <li>"Copy to…" puts a tool into another client too. Keys aren't copied: each client uses its own.</li>
             <li>

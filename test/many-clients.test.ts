@@ -105,6 +105,7 @@ describe("pinning, archiving and recent", () => {
       active: false,
       connections: [],
       guard: "ask_delete",
+      useWithoutSwitching: true,
       pinned: false,
       archived: false,
       ...extra,

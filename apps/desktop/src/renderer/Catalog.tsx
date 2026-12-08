@@ -271,19 +271,40 @@ function ServiceForm(props: {
         <input value={name} onChange={(e) => setName(e.target.value)} />
       </label>
 
+      {option.presets?.length ? (
+        <div className="preset-row">
+          <span className="muted small">Fill in for:</span>
+          {option.presets.map((p) => (
+            <button type="button" className="small" key={p.label} onClick={() => setAnswers((a) => ({ ...a, ...p.values }))}>
+              {p.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       {option.fields.map((f) => (
         <div className="field" key={f.id}>
           <label htmlFor={`f-${f.id}`}>
             <span>{f.label}</span>
           </label>
-          <input
-            id={`f-${f.id}`}
-            type={f.secret ? "password" : "text"}
-            autoComplete="off"
-            placeholder={f.placeholder}
-            value={answers[f.id] ?? ""}
-            onChange={(e) => setAnswers((a) => ({ ...a, [f.id]: e.target.value }))}
-          />
+          {f.choices ? (
+            <select id={`f-${f.id}`} value={answers[f.id] ?? f.default ?? f.choices[0]!.value} onChange={(e) => setAnswers((a) => ({ ...a, [f.id]: e.target.value }))}>
+              {f.choices.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              id={`f-${f.id}`}
+              type={f.secret ? "password" : "text"}
+              autoComplete="off"
+              placeholder={f.placeholder ?? f.default}
+              value={answers[f.id] ?? f.default ?? ""}
+              onChange={(e) => setAnswers((a) => ({ ...a, [f.id]: e.target.value }))}
+            />
+          )}
           {f.help && <span className="hint">{f.help}</span>}
           {f.where && (
             <button type="button" className="link small left" onClick={() => void props.run(api().openLink(f.where!.url))}>
@@ -297,7 +318,7 @@ function ServiceForm(props: {
         <KeyTest
           test={() => api().testKey(service.id, option.id, answers)}
           resetOn={`${option.id}:${JSON.stringify(answers)}`}
-          disabled={option.fields.some((f) => f.required && !(answers[f.id] ?? "").trim())}
+          disabled={option.fields.some((f) => f.required && !(answers[f.id] ?? f.default ?? "").trim())}
         />
       )}
 

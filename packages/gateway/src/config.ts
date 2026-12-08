@@ -57,6 +57,8 @@ export interface ClientConfig {
   connections: ConnectionConfig[];
   /** How much the AI may do for this client (see guard.ts). Unset means the default: ask before deleting. */
   guard?: ClientGuard;
+  /** AI apps must switch to this client before using it; they can't name it on a call while another is active. */
+  switchFirst?: boolean;
 }
 
 export interface GatewayOptionsConfig {
@@ -77,6 +79,8 @@ export interface GatewayConfig {
   clients: ClientConfig[];
   /** Tools every client gets, next to its own. The active client's rules (what the AI may do) apply to them. */
   everyClient?: ConnectionConfig[];
+  /** Names of archived clients: not offered, but named in a plain refusal when a call asks for one. */
+  archivedClients?: string[];
   options: GatewayOptionsConfig;
 }
 

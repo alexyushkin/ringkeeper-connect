@@ -19,6 +19,10 @@ export interface CatalogField {
   /** Values that are clearly the wrong kind of key, each with its own explanation. */
   reject?: Array<{ pattern: string; message: string }>;
   transform?: "n8n-mcp-url";
+  /** One of a few values, shown as a list to pick from (SSL on or off). Left empty: the first. */
+  choices?: Array<{ value: string; label: string }>;
+  /** Filled in to begin with, and used when left empty. */
+  default?: string;
 }
 
 interface OptionBase {
@@ -47,10 +51,12 @@ interface OptionBase {
    * and kept with it, encrypted. Its permissions (scope and access) are what those sign-ins ask for.
    */
   accounts?: true;
+  /** Buttons that fill in some fields for a well-known provider ("Private Email (Namecheap)"). */
+  presets?: Array<{ label: string; values: Record<string, string> }>;
 }
 
 /** Keys the app knows how to check with their vendor. */
-export const KEY_CHECKS = ["meta-token"] as const;
+export const KEY_CHECKS = ["meta-token", "imap-login"] as const;
 export type KeyCheck = (typeof KEY_CHECKS)[number];
 /** The setting where the app keeps when a checked key stops working (ISO date; not secret). */
 export const KEY_EXPIRES_SETTING = "RINGKEEPER_KEY_EXPIRES";
@@ -186,8 +192,13 @@ export function validateCatalog(c: Catalog): string[] {
         for (const t of [o.command, ...o.args]) for (const id of refs(t)) if (secrets.has(id)) problems.push(`${s.id}/${o.id}: secret {{${id}}} in the command or arguments`);
         for (const a of o.args) for (const m of a.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)) if (!(m[1]! in (o.env ?? {}))) problems.push(`${s.id}/${o.id}: \${${m[1]}} isn't one of its settings`);
       }
+      for (const p of o.presets ?? []) {
+        for (const k of Object.keys(p.values)) if (!fieldIds.has(k)) problems.push(`${s.id}/${o.id}: preset "${p.label}" fills ${k}, which isn't a field`);
+      }
       for (const f of o.fields) {
         if (f.where && !f.where.url.startsWith("https://")) problems.push(`${s.id}/${o.id}/${f.id}: link must be https`);
+        if (f.choices && (!f.choices.length || (f.default !== undefined && !f.choices.some((c) => c.value === f.default)))) problems.push(`${s.id}/${o.id}/${f.id}: its default must be one of its choices`);
+        if (f.choices && f.secret) problems.push(`${s.id}/${o.id}/${f.id}: a choice can't be secret`);
         for (const r of [f.pattern, ...(f.reject ?? []).map((x) => x.pattern)]) {
           if (!r) continue;
           try {
@@ -224,11 +235,12 @@ function n8nMcpUrl(raw: string): string {
 
 /** Check one answer; returns the cleaned value. */
 export function checkField(field: CatalogField, raw: string | undefined): string {
-  const value = (raw ?? "").trim();
+  const value = (raw ?? "").trim() || field.default || field.choices?.[0]?.value || "";
   if (!value) {
     if (field.required) throw new CatalogInputError(`Fill in "${field.label}".`);
     return "";
   }
+  if (field.choices && !field.choices.some((c) => c.value === value)) throw new CatalogInputError(`Choose one of the options for "${field.label}".`);
   for (const r of field.reject ?? []) if (new RegExp(r.pattern).test(value)) throw new CatalogInputError(r.message);
   if (field.pattern && !new RegExp(field.pattern).test(value)) throw new CatalogInputError(field.patternHint ?? `"${field.label}" doesn't look right.`);
   if (field.transform === "n8n-mcp-url") return n8nMcpUrl(value);
@@ -239,6 +251,14 @@ function fill(template: string, values: Record<string, string>): string {
   return template
     .replace(BASIC, (_, user: string, pass: string) => Buffer.from(`${values[user] ?? ""}:${values[pass] ?? ""}`, "utf8").toString("base64"))
     .replace(PLACEHOLDER, (_, id: string) => values[id] ?? "");
+}
+
+/** A program's settings (its environment) from the answers, checked: for "Test connection" before it's added. */
+export function optionSettings(option: CatalogOption, answers: Record<string, string>): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const f of option.fields) values[f.id] = checkField(f, answers[f.id]);
+  if (option.kind !== "local") return values;
+  return Object.fromEntries(Object.entries(option.env ?? {}).map(([k, t]) => [k, fill(t, values)]));
 }
 
 /**

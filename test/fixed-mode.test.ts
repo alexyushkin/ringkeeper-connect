@@ -116,21 +116,24 @@ describe("fixed mode (Claude Desktop)", () => {
     expect(out[1]).toContain("Acme lead intake");
   });
 
-  it("call_tool refuses a client that isn't active, and runs nothing", async () => {
-    const { client } = await setup("claude-ai");
+  it("call_tool runs for the client it names without switching, and says so", async () => {
+    const { gateway, client } = await setup("claude-ai");
     const res = (await client.callTool({
       name: "ringkeeper_call_tool",
       arguments: { client: "Globex", tool: "n8n_main__list_workflows" },
     })) as CallToolResult;
-    expect(res.isError).toBe(true);
-    expect(texts(res)[0]).toContain("Nothing was run");
-    expect(texts(res).join(" ")).not.toContain("lead intake");
+    expect(res.isError).toBeFalsy();
+    expect(texts(res)[0]).toContain("Ran for Globex; the active client is Acme.");
+    expect(texts(res).join(" ")).toContain("Globex lead intake");
+    expect(gateway.activeClient?.id).toBe("acme");
   });
 
-  it("call_tool requires the client", async () => {
+  it("call_tool without a client runs for the active client", async () => {
     const { client } = await setup("claude-ai");
     const res = (await client.callTool({ name: "ringkeeper_call_tool", arguments: { tool: "list_workflows" } })) as CallToolResult;
-    expect(res.isError).toBe(true);
+    expect(res.isError).toBeFalsy();
+    expect(texts(res)[0]).toBe("[Client: Acme · n8n]");
+    expect(texts(res).join(" ")).toContain("Acme lead intake");
   });
 
   it("doesn't send tool-change notices to fixed-mode hosts", async () => {

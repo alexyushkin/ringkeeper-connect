@@ -497,9 +497,11 @@ function ClientPanel(props: {
           {client.archived ? (
             <p className="muted">Archived. AI apps don't see {client.name} or its tools. Its tools and keys are kept, ready if you bring it back.</p>
           ) : client.active ? (
-            <p className="active-note">AI apps are working on {client.name} right now, in every chat.</p>
+            <p className="active-note">The active client: AI apps use {client.name} whenever they don't name another client.</p>
+          ) : client.useWithoutSwitching ? (
+            <p className="muted">Not active. AI apps use {client.name}'s tools when they name {client.name}, without switching.</p>
           ) : (
-            <p className="muted">Not active. AI apps can't use {client.name}'s connections until you switch to it.</p>
+            <p className="muted">Not active. AI apps can't use {client.name}'s tools until you switch to it.</p>
           )}
         </div>
         <div className="header-actions">
@@ -1015,24 +1017,38 @@ function BuiltInDialog(props: { client: ClientView; conn: ConnectionView; onClos
           <span>Name</span>
           <input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
         </label>
-        {option?.fields
-          .filter((f) => f.secret)
-          .map((f) => (
+        {option?.fields.map((f) => {
+          // A key is never shown: empty keeps the saved one. A plain setting shows what's saved.
+          const saved = conn.fields.find((x) => x.name === f.id && !x.secret)?.value ?? "";
+          const value = keys[f.id] ?? (f.secret ? "" : saved);
+          const set = (v: string) => setKeys((k) => ({ ...k, [f.id]: v }));
+          return (
             <div className="field" key={f.id}>
               <label htmlFor={`k-${f.id}`}>
                 <span>{f.label}</span>
               </label>
-              <input
-                id={`k-${f.id}`}
-                type="password"
-                autoComplete="off"
-                placeholder="Saved. Paste a new one to replace it"
-                value={keys[f.id] ?? ""}
-                onChange={(e) => setKeys((k) => ({ ...k, [f.id]: e.target.value }))}
-              />
+              {f.choices ? (
+                <select id={`k-${f.id}`} value={value || f.default || f.choices[0]!.value} onChange={(e) => set(e.target.value)}>
+                  {f.choices.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  id={`k-${f.id}`}
+                  type={f.secret ? "password" : "text"}
+                  autoComplete="off"
+                  placeholder={f.secret ? "Saved. Paste a new one to replace it" : f.placeholder}
+                  value={value}
+                  onChange={(e) => set(e.target.value)}
+                />
+              )}
               {f.help && <span className="hint">{f.help}</span>}
             </div>
-          ))}
+          );
+        })}
         {option?.check && (
           <KeyTest test={() => api.testKey("", "", keys, { clientId: client.id, connectionId: conn.id })} resetOn={JSON.stringify(keys)} />
         )}

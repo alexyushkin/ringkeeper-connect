@@ -14,6 +14,8 @@ export interface ToolContext {
    * Resolves true only if they allowed it. Missing where no one can be asked.
    */
   approve?: (message: string) => Promise<boolean>;
+  /** The connection's own settings (a mail server's name, an app password). */
+  env?: Record<string, string | undefined>;
 }
 
 export interface BuiltinTool {
@@ -21,7 +23,7 @@ export interface BuiltinTool {
   description: string;
   /** JSON Schema for the arguments (object). */
   inputSchema: { type: "object"; properties: Record<string, unknown>; required?: string[] };
-  /** Access keys that allow this tool: it's offered when any one of them was ticked (Ringkeeper's _need(target, a, b)). */
+  /** Access keys that allow this tool: it's offered when any one of them was ticked (Ringkeeper's _need(target, a, b)). Empty: always offered. */
   needs: string[];
   /** It asks the person itself, in plain words, before it deletes (the gateway then doesn't ask too). */
   asksFirst?: true;

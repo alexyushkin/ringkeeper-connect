@@ -103,7 +103,11 @@ export interface Activity {
   /**
    * ran: it was carried out. failed: the service reported an error.
    * not_allowed: the person didn't allow a deletion. look_only: refused because the client only allows looking.
-   * wrong_client: the AI named a different client than the active one, so nothing ran.
+   * wrong_client: the AI named a different client than the active one, so nothing ran (before AI apps could
+   * use a client without switching; kept for older entries).
+   * switch_first: the AI named a client that must be switched to first, so nothing ran.
    */
-  outcome: "ran" | "failed" | "not_allowed" | "look_only" | "wrong_client";
+  outcome: "ran" | "failed" | "not_allowed" | "look_only" | "wrong_client" | "switch_first";
+  /** It was for a client that wasn't the active one at the time (named on the call). */
+  notActive?: true;
 }

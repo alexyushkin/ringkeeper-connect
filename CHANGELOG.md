@@ -4,6 +4,23 @@ What's new in each version of Ringkeeper Connect, in plain words. A release's pa
 shows its section under "What's new". Versions before 0.2.0-beta.16 are described on their
 [release pages](https://github.com/alexyushkin/ringkeeper-connect/releases).
 
+## 0.2.20
+
+- **Work on several clients at once.** The AI can now name the client an action is for, and it
+  runs with that client's tools and keys without switching, so a scheduled task can work on one
+  client while your chat is on another. The result says when it ran for a client that isn't the
+  active one, and "What AI apps did" shows it under the right client. Each client's own "What
+  the AI may do" and chosen actions apply, whichever client is active. Actions that don't name a
+  client still run for the active client. Turn "AI apps may use this client without switching"
+  off on a client's page to keep the old behaviour for that client.
+- **Calls wait for a tool to start.** When a tool isn't running yet, a call now waits for it
+  (up to about 50 seconds, or 3 minutes in Claude Code) instead of saying the tool doesn't exist.
+  A first start that downloads the tool and takes longer says so, and the AI tries again.
+- **New: Email (IMAP).** Saves email drafts into a mailbox's Drafts folder for you to
+  review and send yourself, from this computer, so it reaches mail servers the cloud can't. It
+  can't send email. "Private Email (Namecheap)" fills in the server for you; Test connection
+  signs in and shows which folder drafts go to. Deleting a draft asks you first.
+
 ## 0.2.19
 
 - **The new logo in the window too.** The top of the Ringkeeper Connect window now shows its own

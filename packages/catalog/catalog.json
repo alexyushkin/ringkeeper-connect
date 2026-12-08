@@ -1023,6 +1023,118 @@
       ]
     },
     {
+      "id": "email_imap",
+      "name": "Email (IMAP)",
+      "group": "Marketing and email",
+      "description": "Save email drafts into a mailbox's Drafts folder, for you to review and send yourself. It can't send email.",
+      "tags": [
+        "Drafts only"
+      ],
+      "notes": [
+        "It can't send email: it only saves drafts into the mailbox's Drafts folder. You review each one and send it from your own mail app.",
+        "It works with any mailbox you can open with an email app (IMAP), on this computer, so it reaches mail servers the cloud can't. Use an app password if your mail provider offers one.",
+        "Private Email (Namecheap): turn on IMAP under Settings > Connect third-party apps in Private Email webmail before Test connection.",
+        "The AI can save a draft, list the drafts, and delete a draft it names (Ringkeeper Connect asks you first, unless this client works freely). It only deletes messages in the Drafts folder that are marked as drafts."
+      ],
+      "options": [
+        {
+          "id": "imap",
+          "label": "Sign in to the mailbox",
+          "recommended": true,
+          "kind": "local",
+          "command": "ringkeeper-tools",
+          "args": [
+            "email-imap"
+          ],
+          "env": {
+            "IMAP_HOST": "{{IMAP_HOST}}",
+            "IMAP_PORT": "{{IMAP_PORT}}",
+            "IMAP_SSL": "{{IMAP_SSL}}",
+            "EMAIL_ADDRESS": "{{EMAIL_ADDRESS}}",
+            "EMAIL_NAME": "{{EMAIL_NAME}}",
+            "EMAIL_APP_PASSWORD": "{{EMAIL_APP_PASSWORD}}",
+            "DRAFTS_FOLDER": "{{DRAFTS_FOLDER}}"
+          },
+          "check": "imap-login",
+          "presets": [
+            {
+              "label": "Private Email (Namecheap)",
+              "values": {
+                "IMAP_HOST": "mail.privateemail.com",
+                "IMAP_PORT": "993",
+                "IMAP_SSL": "on"
+              }
+            }
+          ],
+          "fields": [
+            {
+              "id": "IMAP_HOST",
+              "label": "Mail server (IMAP)",
+              "required": true,
+              "placeholder": "mail.example.com",
+              "help": "Your mail provider's incoming (IMAP) server. For Namecheap Private Email, click Private Email above.",
+              "pattern": "^[A-Za-z0-9.-]+$",
+              "patternHint": "Type just the server's name, like mail.example.com."
+            },
+            {
+              "id": "IMAP_PORT",
+              "label": "Port",
+              "required": true,
+              "default": "993",
+              "pattern": "^[0-9]{1,5}$",
+              "patternHint": "The port is a number, usually 993."
+            },
+            {
+              "id": "IMAP_SSL",
+              "label": "Encryption (SSL)",
+              "default": "on",
+              "choices": [
+                {
+                  "value": "on",
+                  "label": "On (usually port 993)"
+                },
+                {
+                  "value": "off",
+                  "label": "Off: switch to encryption after connecting (STARTTLS, usually port 143)"
+                }
+              ]
+            },
+            {
+              "id": "EMAIL_ADDRESS",
+              "label": "Email address",
+              "required": true,
+              "placeholder": "you@example.com",
+              "pattern": "^[^s@]+@[^s@]+.[^s@]+$",
+              "patternHint": "Type the full email address, like you@example.com."
+            },
+            {
+              "id": "EMAIL_NAME",
+              "label": "Your name, shown in From",
+              "placeholder": "Alex Smith",
+              "help": "Shown as the sender's name on each draft. Leave empty to show just the address."
+            },
+            {
+              "id": "EMAIL_APP_PASSWORD",
+              "label": "App password",
+              "secret": true,
+              "required": true,
+              "help": "An app password made for this, if your mail provider has them. Private Email: first turn on IMAP under Settings > Connect third-party apps in your Private Email webmail. Kept encrypted on this computer.",
+              "where": {
+                "label": "Open Namecheap's Private Email setup guide",
+                "url": "https://www.namecheap.com/support/knowledgebase/article.aspx/1179/2175/general-private-email-configuration-for-mail-clients-and-mobile-devices"
+              }
+            },
+            {
+              "id": "DRAFTS_FOLDER",
+              "label": "Drafts folder",
+              "placeholder": "Found automatically",
+              "help": "Leave empty: Ringkeeper Connect asks the mail server which folder holds drafts. Type a name only if it picks the wrong one."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "wordpress-com",
       "name": "WordPress.com",
       "group": "Websites",

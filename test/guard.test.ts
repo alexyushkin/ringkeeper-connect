@@ -200,13 +200,13 @@ describe("what AI apps did for a client", () => {
     expect(JSON.stringify(t.activity)).not.toMatch(/secret search words|c-yes|c-no/);
   });
 
-  it("records refusals too: look only, and a call that names a different client", async () => {
-    const t = await start([client("acme", "Acme", "look_only"), client("globex", "Globex")], () => true);
+  it("records refusals too: look only, and a client that must be switched to first", async () => {
+    const t = await start([client("acme", "Acme", "look_only"), { ...client("globex", "Globex"), switchFirst: true }], () => true);
     await t.call("crm__update_contact", { id: "c-1" });
     await t.call("ringkeeper_call_tool", { client: "Globex", tool: "crm__find_contacts", arguments: {} });
-    expect(t.activity.map((a) => [a.tool, a.outcome])).toEqual([
-      ["update_contact", "look_only"],
-      ["find_contacts", "wrong_client"],
+    expect(t.activity.map((a) => [a.clientId, a.tool, a.outcome, a.notActive])).toEqual([
+      ["acme", "update_contact", "look_only", undefined],
+      ["globex", "find_contacts", "switch_first", true],
     ]);
   });
 

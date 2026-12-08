@@ -20,6 +20,7 @@ const api: RingkeeperApi = {
   importCopy: call("importCopy") as RingkeeperApi["importCopy"],
   cancelCopy: call("cancelCopy") as RingkeeperApi["cancelCopy"],
   setClientGuard: call("setClientGuard") as RingkeeperApi["setClientGuard"],
+  setClientUseWithoutSwitching: call("setClientUseWithoutSwitching") as RingkeeperApi["setClientUseWithoutSwitching"],
   clientActivity: call("clientActivity") as RingkeeperApi["clientActivity"],
   removeClient: call("removeClient") as RingkeeperApi["removeClient"],
   setActiveClient: call("setActiveClient") as RingkeeperApi["setActiveClient"],

@@ -298,7 +298,7 @@ function onSwitched(clientId: string, source: SwitchSource): void {
     const name = store.list().find((c) => c.id === clientId)?.name ?? clientId;
     const note = new Notification({
       title: `Switched to ${name}`,
-      body: `${source.host} switched the active client. Every chat in every connected AI app now uses ${name}.`,
+      body: `${source.host} switched the active client to ${name}. Every chat in every connected AI app now uses ${name} unless it names another client.`,
       silent: false,
     });
     note.on("show", () => log({ ev: "notification_shown", client: clientId, host: source.host }));
@@ -565,6 +565,7 @@ function registerIpc(): void {
     setClientPinned: (id: string, pinned: boolean) => store.setClientPinned(String(id), pinned === true),
     setClientArchived: (id: string, archived: boolean) => store.setClientArchived(String(id), archived === true),
     setClientGuard: (id: string, guard) => store.setClientGuard(id, guard),
+    setClientUseWithoutSwitching: (id: string, allowed: boolean) => store.setClientUseWithoutSwitching(String(id), allowed === true),
     clientActivity: (id: string) => activity.list(id),
     removeClient: (id: string) => store.removeClient(id),
     setActiveClient: (id: string) => store.setActiveClient(id),

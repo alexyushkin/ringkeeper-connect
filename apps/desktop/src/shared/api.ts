@@ -278,6 +278,8 @@ export interface RingkeeperApi {
   cancelCopy(): Promise<Result>;
   /** How much the AI may do for a client: work freely, ask before deleting, or look only. */
   setClientGuard(id: string, guard: ClientGuard): Promise<Result>;
+  /** Whether AI apps may use the client by naming it, without switching to it. */
+  setClientUseWithoutSwitching(id: string, allowed: boolean): Promise<Result>;
   /** What AI apps did for a client, newest first. Never what was sent or returned. */
   clientActivity(id: string): Promise<Result<Activity[]>>;
   removeClient(id: string): Promise<Result>;

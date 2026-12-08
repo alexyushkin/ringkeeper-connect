@@ -18,7 +18,7 @@ describe("the catalog data", () => {
         "mollie", "paddle", "gocardless", "meta_ads", "pipeboard", "google", "microsoft",
         "tiktok_ads", "ahrefs", "semrush", "brevo", "kit", "mailerlite", "buffer", "intercom", "typeform", "jotform", "tally", "fireflies",
         "hootsuite", "metricool", "customerio", "similarweb", "dataforseo", "instantly", "lemlist", "hunter", "granola", "otter", "todoist", "vapi",
-        "vercel", "hubspot", "asana", "namecheap", "social",
+        "vercel", "hubspot", "asana", "namecheap", "social", "email_imap",
       ].sort(),
     );
     // Google and Microsoft only as our own tools, signed in through our own apps: no servers of theirs.
@@ -29,7 +29,7 @@ describe("the catalog data", () => {
   it("puts every tool in a known group, and marks the ones not yet tried with a real sign-in as Beta", () => {
     for (const s of catalog.services) expect(GROUPS, s.id).toContain(s.group);
     const proven = catalog.services.filter((s) => !s.beta).map((s) => s.id).sort();
-    expect(proven).toEqual(["airtable", "calcom", "elevenlabs", "github", "n8n", "namecheap", "neon", "netlify", "notion", "stripe", "supabase", "twilio", "upwork"]);
+    expect(proven).toEqual(["airtable", "calcom", "elevenlabs", "email_imap", "github", "n8n", "namecheap", "neon", "netlify", "notion", "stripe", "supabase", "twilio", "upwork"]);
   });
 
   it("uses only https vendor servers that sign in by themselves, or keys, or the client's own address", () => {

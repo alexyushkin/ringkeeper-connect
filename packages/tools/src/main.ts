@@ -17,4 +17,4 @@ const access = new Set((process.env.RINGKEEPER_ACCESS ?? "").split(",").map((s) 
 // Tests point the tools at a stand-in service: RINGKEEPER_TOOLS_BASE_<NAME>=http://127.0.0.1:port
 const base = (name: string, fallback: string) => process.env[`RINGKEEPER_TOOLS_BASE_${name.toUpperCase()}`] ?? fallback;
 
-await createToolServer(service, access, { token, fetch, base }).connect(new StdioServerTransport());
+await createToolServer(service, access, { token, fetch, base, env: process.env }).connect(new StdioServerTransport());

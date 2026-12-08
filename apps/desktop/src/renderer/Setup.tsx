@@ -435,7 +435,7 @@ function SetupDone(props: { outcome: SetupOutcome; hosts: HostView[]; clients: C
       <h1>{outcome.problems.length ? "Almost done" : allConnected ? "Your AI apps are connected" : "Almost done: restart your AI apps"}</h1>
       {outcome.imported.length > 0 && <p className="lead">Brought in: {outcome.imported.join(", ")}.</p>}
       {outcome.toEveryClient.length > 0 && (
-        <p className="muted small">For every client, whichever is active: {outcome.toEveryClient.join(", ")}. The rest went to your client.</p>
+        <p className="muted small">For every client: {outcome.toEveryClient.join(", ")}. The rest went to your client.</p>
       )}
       {outcome.pendingTools.length > 0 && (
         <div className="notice info">

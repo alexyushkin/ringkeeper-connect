@@ -9,12 +9,13 @@ import {
   catalog,
   checkField,
   chosenAccess,
+  optionSettings,
   scopeFor,
   type CatalogOption,
   type CatalogService,
   type KeyCheck,
 } from "@ringkeeper/catalog";
-import { SOCIAL_ACCOUNTS_SETTING, checkMetaToken } from "@ringkeeper/tools";
+import { SOCIAL_ACCOUNTS_SETTING, checkMailbox, checkMetaToken } from "@ringkeeper/tools";
 import {
   SignInError,
   StoreError,
@@ -45,9 +46,13 @@ export interface KeyCheckResult {
   reached: boolean;
 }
 
-/** Checks a pasted key with its vendor. */
-export async function checkKeyWithVendor(check: KeyCheck, key: string, f: typeof fetch = fetch): Promise<KeyCheckResult> {
+/** Checks a pasted key with its vendor. `settings`: the tool's other settings, for checks that need them (a mail server's name and port). */
+export async function checkKeyWithVendor(check: KeyCheck, key: string, f: typeof fetch = fetch, settings: Record<string, string> = {}): Promise<KeyCheckResult> {
   switch (check) {
+    case "imap-login": {
+      const r = await checkMailbox(settings);
+      return { ...r, expiresAt: null };
+    }
     case "meta-token": {
       const r = await checkMetaToken(key, f);
       if (r.ok) return { ok: true, message: r.message, expiresAt: r.expiresAt, reached: true };
@@ -167,7 +172,7 @@ export class CatalogActions {
       /** The user's own apps, by name (see own-apps.ts). */
       ownApps?: () => Array<{ id: string; vendor: string; name: string }>;
       /** Checks a pasted key with its vendor ("Test connection"); swappable in tests. */
-      checkKey?: (check: KeyCheck, key: string) => Promise<KeyCheckResult>;
+      checkKey?: (check: KeyCheck, key: string, settings: Record<string, string>) => Promise<KeyCheckResult>;
     },
   ) {}
 
@@ -277,7 +282,19 @@ export class CatalogActions {
       if (err instanceof CatalogInputError) return { ok: false, message: err.message, expiresAt: null, reached: false };
       throw err;
     }
-    return (this.deps.checkKey ?? checkKeyWithVendor)(option.check, key);
+    // A check that needs the tool's other settings too (signing in to a mail server): what was
+    // typed, over what's saved; for a tool not added yet, everything it would start with.
+    let settings: Record<string, string> = {};
+    if (option.check === "imap-login") {
+      const typedAll = Object.fromEntries(Object.entries(answers).map(([k, v]) => [k, String(v ?? "").trim()]).filter(([, v]) => v));
+      try {
+        settings = existing ? { ...saved, ...typedAll, [field.id]: key } : optionSettings(option, answers);
+      } catch (err) {
+        if (err instanceof CatalogInputError) return { ok: false, message: err.message, expiresAt: null, reached: false };
+        throw err;
+      }
+    }
+    return this.deps.checkKey ? this.deps.checkKey(option.check, key, settings) : checkKeyWithVendor(option.check, key, fetch, settings);
   }
 
   /**
@@ -313,10 +330,14 @@ export class CatalogActions {
     keys?: Record<string, string>,
   ): Promise<{ needsSignIn: boolean }> {
     const typed = Object.fromEntries(Object.entries(keys ?? {}).filter(([, v]) => String(v ?? "").trim()));
-    if (!Object.keys(typed).length) return this.editBuiltIn(clientId, connectionId, name, access);
+    if (!Object.keys(typed).length) return this.editBuiltIn(clientId, connectionId, name, access, keys);
+    const conn = this.deps.store.view(clientId)?.connections.find((c) => c.id === connectionId);
+    const option = conn ? this.builtInOption(conn as { kind: string; command?: string; args?: string[] }, true) : undefined;
+    // Only a tool that can be tested is tested (a new Meta token, a changed mail server).
+    if (!option?.check) return this.editBuiltIn(clientId, connectionId, name, access, keys);
     const r = await this.testKey("", "", typed, { clientId, connectionId });
     if (!r.ok && r.reached) throw new CatalogActionError(r.message);
-    return this.editBuiltIn(clientId, connectionId, name, access, typed, r.ok ? r.expiresAt : undefined);
+    return this.editBuiltIn(clientId, connectionId, name, access, keys, r.ok ? r.expiresAt : undefined);
   }
 
   /**
@@ -345,7 +366,8 @@ export class CatalogActions {
     );
     for (const [id, raw] of Object.entries(keys ?? {})) {
       const field = option?.fields.find((f) => f.id === id);
-      if (!field || !String(raw ?? "").trim()) continue;
+      // An empty key keeps the saved one; an empty plain setting (a mail folder's name) is cleared.
+      if (!field || (field.secret && !String(raw ?? "").trim())) continue;
       let value;
       try {
         value = checkField(field, raw);
@@ -353,7 +375,9 @@ export class CatalogActions {
         if (err instanceof CatalogInputError) throw new CatalogActionError(err.message);
         throw err;
       }
-      fields = fields.map((f) => (f.name === id ? { name: id, secret: true, value } : f));
+      const has = fields.some((f) => f.name === id);
+      fields = has ? fields.map((f) => (f.name === id ? { name: id, secret: !!field.secret, value } : f)) : [...fields, { name: id, secret: !!field.secret, value }];
+      if (!field.secret) continue;
       // A new key: when the old one ran out no longer applies.
       fields = fields.filter((f) => f.name !== KEY_EXPIRES_SETTING);
       if (keyExpires) fields.push({ name: KEY_EXPIRES_SETTING, secret: false, value: keyExpires });

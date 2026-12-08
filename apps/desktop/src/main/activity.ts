@@ -8,7 +8,7 @@ import { writeJsonAtomic, type Activity } from "@ringkeeper/gateway";
 export const ACTIVITY_PER_CLIENT = 200;
 
 const KINDS = new Set(["read", "change", "delete"]);
-const OUTCOMES = new Set(["ran", "failed", "not_allowed", "look_only", "wrong_client"]);
+const OUTCOMES = new Set(["ran", "failed", "not_allowed", "look_only", "wrong_client", "switch_first"]);
 
 function valid(a: unknown): a is Activity {
   if (!a || typeof a !== "object") return false;

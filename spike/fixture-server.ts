@@ -77,4 +77,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolsBySe
 server.setRequestHandler(CallToolRequestSchema, async (req) => ({
   content: [{ type: "text", text: run(req.params.name, (req.params.arguments ?? {}) as Record<string, unknown>) }],
 }));
+// Tests: a tool that takes a while to start (a first start that downloads it).
+const startDelay = Number(arg("start-delay", "0"));
+if (startDelay > 0) await new Promise((r) => setTimeout(r, startDelay));
 await server.connect(new StdioServerTransport());

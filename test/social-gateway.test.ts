@@ -125,18 +125,20 @@ describe("Social in the gateway", () => {
     expect(world.fbPosts.has("111_1")).toBe(false);
   }, 60_000);
 
-  it("refuses a call meant for another client, and posts nothing", async () => {
+  it("a call naming another client uses that client's own accounts, never the active one's, and posts nothing", async () => {
     const { mcp, world, dataDir } = await startGateway(async () => true);
     const tools = (await mcp.listTools()).tools.map((t) => t.name);
     const draftTool = tools.find((n) => n.endsWith("create_draft_post"))!;
     expect(draftTool).toBeTruthy();
+    // Acme's Facebook Page isn't one of Globex's accounts, so Globex's Social can't use it.
     const wrong = (await mcp.callTool({ name: draftTool, arguments: { ringkeeper_client: "Globex", accounts: ["facebook:111"], text: "Oops" } })) as CallToolResult;
     expect(wrong.isError).toBe(true);
-    expect(text(wrong)).toMatch(/Globex.*Acme|Acme.*Globex/);
-    expect(text(wrong)).toMatch(/Nothing was run/);
-    // Globex's own tools aren't offered while Acme is active, so its accounts can't be reached.
+    expect(text(wrong)).toContain("Ran for Globex; the active client is Acme.");
+    // Globex's own accounts, without switching: only its Bluesky, none of Acme's.
     const viaGlobex = await call(mcp, "list_accounts", {}, "Globex");
-    expect(viaGlobex.isError).toBe(true);
+    expect(viaGlobex.isError).toBeFalsy();
+    expect(text(viaGlobex)).toContain("globex.bsky.social");
+    expect(text(viaGlobex)).not.toContain("111");
     expect(fs.existsSync(join(dataDir, "acme", "social", "drafts"))).toBe(false);
     expect(world.seen.filter((s) => s.method === "POST")).toEqual([]);
   }, 60_000);

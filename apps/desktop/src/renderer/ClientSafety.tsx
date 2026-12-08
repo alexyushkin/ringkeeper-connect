@@ -31,6 +31,7 @@ export function activityWords(a: Pick<Activity, "kind" | "outcome">): { text: st
   if (a.outcome === "failed") return { text: "Didn't work", tone: "warn" };
   if (a.outcome === "not_allowed") return { text: "Not run: you didn't allow the deletion", tone: "bad" };
   if (a.outcome === "look_only") return { text: "Not run: this client is Look only", tone: "bad" };
+  if (a.outcome === "switch_first") return { text: "Not run: switch to this client first", tone: "bad" };
   return { text: "Not run: the AI named a different client", tone: "bad" };
 }
 
@@ -80,6 +81,21 @@ export function ClientSafety(props: { client: ClientView; activityCount: number;
           </label>
         ))}
       </div>
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={client.useWithoutSwitching}
+          onChange={(e) => void props.run(api.setClientUseWithoutSwitching(client.id, e.target.checked))}
+        />
+        <span>
+          <strong>AI apps may use this client without switching</strong>
+          <span className="muted small">
+            {client.useWithoutSwitching
+              ? `When an AI names ${client.name}, it runs ${client.name}'s tools even while another client is active, so a chat or a scheduled task can work on ${client.name} without changing the other chats. The choice above still applies.`
+              : `AI apps can only use ${client.name} while it's the active client. Asking for it while another client is active is refused until it's switched to.`}
+          </span>
+        </span>
+      </label>
 
       <details className="activity" open={open} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
         <summary>What AI apps did for {client.name}</summary>
@@ -100,6 +116,7 @@ export function ClientSafety(props: { client: ClientView; activityCount: number;
                     <span className="activity-when">{activityTime(a.at)}</span>
                     <span className="activity-what">
                       <strong>{a.connectionName}</strong> <span className="activity-tool">{a.tool}</span>
+                      {a.notActive && <span className="muted small"> (while another client was active)</span>}
                     </span>
                     <span className={`activity-how ${w.tone}`}>{w.text}</span>
                     <span className="activity-app muted">{a.app}</span>

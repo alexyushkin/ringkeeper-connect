@@ -82,6 +82,8 @@ export class Upstream {
   error?: string;
   tools: Tool[] = [];
   lastUsed = 0;
+  /** Calls running now: a busy connection is never stopped for being idle or over the limit. */
+  busy = 0;
   private client?: Client;
   private starting?: Promise<void>;
   private failedAt = 0;
@@ -309,7 +311,13 @@ export class Upstream {
       throw new Error(this.error ?? `${this.conn.name} for ${this.owner.name} isn't ready yet.`);
     }
     this.lastUsed = Date.now();
-    return (await this.client.callTool({ name, arguments: args }, undefined, { timeout: CALL_TIMEOUT_MS })) as CallToolResult;
+    this.busy++;
+    try {
+      return (await this.client.callTool({ name, arguments: args }, undefined, { timeout: CALL_TIMEOUT_MS })) as CallToolResult;
+    } finally {
+      this.busy--;
+      this.lastUsed = Date.now();
+    }
   }
 
   async stop(): Promise<void> {

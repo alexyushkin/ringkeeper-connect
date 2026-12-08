@@ -6,7 +6,7 @@ import { ToolError, type BuiltinService, type ToolContext } from "./types.js";
 
 /** Tools this account may use: any one of the access keys a tool lists was ticked (as Ringkeeper's _need). */
 export function allowedTools(service: BuiltinService, access: Set<string>) {
-  return service.tools.filter((t) => t.needs.some((n) => access.has(n)));
+  return service.tools.filter((t) => !t.needs.length || t.needs.some((n) => access.has(n)));
 }
 
 function asText(value: unknown): string {

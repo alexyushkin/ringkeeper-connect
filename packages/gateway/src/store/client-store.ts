@@ -57,6 +57,11 @@ export interface StoredClient {
   connections: StoredConnection[];
   /** How much the AI may do for this client. Left out means the default (ask before deleting). */
   guard?: ClientGuard;
+  /**
+   * AI apps must switch to this client before using it ("AI apps may use this client without
+   * switching" is off). Left out means they may name it on a call while another client is active.
+   */
+  switchFirst?: true;
   /** Kept at the top of the list. */
   pinned?: true;
   /** Finished with for now: kept with its keys, but not in the list, never active, its tools not offered. */
@@ -236,6 +241,8 @@ export interface ClientView {
   connections: ConnectionView[];
   /** How much the AI may do for this client. */
   guard: ClientGuard;
+  /** AI apps may use it by naming it on a call, without switching to it. */
+  useWithoutSwitching: boolean;
   pinned: boolean;
   archived: boolean;
   lastUsedAt?: number;
@@ -368,6 +375,7 @@ export class ClientStore {
       active: c.id === this.data.activeClientId,
       connections: c.connections.map((conn) => this.viewConnection(conn)),
       guard: isClientGuard(c.guard) ? c.guard : DEFAULT_GUARD,
+      useWithoutSwitching: !c.switchFirst,
       pinned: !!c.pinned,
       archived: !!c.archived,
       ...(typeof c.lastUsedAt === "number" ? { lastUsedAt: c.lastUsedAt } : {}),
@@ -442,8 +450,10 @@ export class ClientStore {
         id: c.id,
         name: c.name,
         guard: isClientGuard(c.guard) ? c.guard : DEFAULT_GUARD,
+        ...(c.switchFirst ? { switchFirst: true } : {}),
         connections: c.connections.map((conn) => this.gatewayConnection(c.id, conn)),
       })),
+      archivedClients: this.data.clients.filter((c) => c.archived).map((c) => c.name),
       ...(every.length ? { everyClient: every.map((conn) => this.gatewayConnection(EVERY_CLIENT_ID, conn)) } : {}),
     };
   }
@@ -507,7 +517,13 @@ export class ClientStore {
     const clean = this.checkClientName(name);
     const like = likeId ? this.realClient(likeId) : undefined;
     const id = uniqueId(slug(clean, "client", 30), new Set(this.data.clients.map((c) => c.id)));
-    const client: StoredClient = { id, name: clean, connections: [], ...(like?.guard ? { guard: like.guard } : {}) };
+    const client: StoredClient = {
+      id,
+      name: clean,
+      connections: [],
+      ...(like?.guard ? { guard: like.guard } : {}),
+      ...(like?.switchFirst ? { switchFirst: true as const } : {}),
+    };
     if (like) {
       const taken = this.takenConnectionIds(client);
       for (const src of like.connections) {
@@ -544,6 +560,15 @@ export class ClientStore {
     if (!isClientGuard(guard)) throw new StoreError("Choose one of the three options.");
     if ((c.guard ?? DEFAULT_GUARD) === guard) return;
     c.guard = guard;
+    this.commit();
+  }
+
+  /** Whether AI apps may use this client by naming it on a call, without switching to it. */
+  setClientUseWithoutSwitching(id: string, allowed: boolean): void {
+    const c = this.realClient(id);
+    if (!c.switchFirst === allowed) return;
+    if (allowed) delete c.switchFirst;
+    else c.switchFirst = true;
     this.commit();
   }
 
@@ -889,6 +914,7 @@ export class ClientStore {
         (c): CopyClient => ({
           name: c.name,
           ...(isClientGuard(c.guard) ? { guard: c.guard } : {}),
+          ...(c.switchFirst ? { switchFirst: true as const } : {}),
           ...(c.pinned ? { pinned: true as const } : {}),
           ...(c.archived ? { archived: true as const } : {}),
           connections: c.connections.map((x) => conn(c.id, x)),
@@ -979,6 +1005,7 @@ export class ClientStore {
         name,
         connections: [],
         ...(c.guard ? { guard: c.guard } : {}),
+        ...(c.switchFirst ? { switchFirst: true as const } : {}),
         ...(c.pinned ? { pinned: true as const } : {}),
         ...(c.archived ? { archived: true as const } : {}),
       };
