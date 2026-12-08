@@ -29,6 +29,11 @@ export interface Untagged {
 export class MailError extends ToolError {}
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
+
+/** Whether a password may go over an unencrypted line: only to this computer itself. */
+export function plainLoginAllowed(host: string): boolean {
+  return LOOPBACK.has(host.trim().toLowerCase());
+}
 const CRLF = "\r\n";
 
 // ---------- modified UTF-7, for folder names (RFC 3501 5.1.3) ----------
@@ -181,7 +186,7 @@ export class ImapConnection {
           secure.once("error", (err) => reject(this.reachError(err)));
         });
         await this.refreshCapabilities();
-      } else if (!LOOPBACK.has(host)) {
+      } else if (!plainLoginAllowed(host)) {
         await this.close();
         throw new MailError(`${host} doesn't offer an encrypted connection on port ${port}, so the password wasn't sent. Turn SSL on (usually port 993).`);
       }

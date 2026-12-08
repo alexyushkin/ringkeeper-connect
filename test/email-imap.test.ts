@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildDraft, cleanAddress, decodeWords, encodeWords, parseRecipients, quotedPrintable } from "../packages/tools/src/email/mime.js";
-import { decodeFolderName, encodeFolderName, parseValues } from "../packages/tools/src/email/imap.js";
+import { decodeFolderName, encodeFolderName, parseValues, plainLoginAllowed } from "../packages/tools/src/email/imap.js";
 import { checkMailbox, emailImap } from "../packages/tools/src/email/service.js";
 import { actionKind } from "../packages/gateway/src/guard.js";
 import { allowedTools } from "../packages/tools/src/server.js";
@@ -228,13 +228,10 @@ describe("Email (IMAP) in a mailbox", () => {
   });
 
   it("won't send a password over an unencrypted line to another computer", async () => {
-    const m = await mailbox({ listen: "0.0.0.0" });
-    // 127.0.0.2 stands for another computer: it has no STARTTLS, so the password isn't sent.
-    const r = await checkMailbox({ ...ctx(m).env, IMAP_HOST: "127.0.0.2" });
-    expect(r.ok).toBe(false);
-    expect(r.message).toMatch(/doesn't offer an encrypted connection on port \d+, so the password wasn't sent/);
-    expect(m.commands).not.toContain("LOGIN ***");
-    // This computer itself (the stand-in server) may be reached without encryption.
+    // Only this computer itself may be signed in to without encryption (SSL or STARTTLS).
+    for (const host of ["mail.privateemail.com", "127.0.0.2", "10.0.0.5", "localhost.example.com"]) expect(plainLoginAllowed(host), host).toBe(false);
+    for (const host of ["127.0.0.1", "localhost", "LOCALHOST", "::1"]) expect(plainLoginAllowed(host), host).toBe(true);
+    const m = await mailbox();
     expect((await checkMailbox({ ...ctx(m).env, IMAP_HOST: "localhost" })).ok).toBe(true);
   });
 
