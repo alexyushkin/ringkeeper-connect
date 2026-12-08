@@ -74,7 +74,7 @@ function encode(width, height, px) {
 }
 
 const src = decode(fs.readFileSync(`${dir}/tray@2x.png`));
-// The icon is a bright ring, cloud, plug and keys on a dark tile. Keep only the
+// The icon is a bright ring, cloud and plug on a dark tile. Keep only the
 // bright parts as the shape (black, with opacity from the strongest colour, so the
 // purple half of the ring counts as much as the cyan); the tile, and its lit edge,
 // drop out.

@@ -4,6 +4,13 @@ What's new in each version of Ringkeeper Connect, in plain words. A release's pa
 shows its section under "What's new". Versions before 0.2.0-beta.16 are described on their
 [release pages](https://github.com/alexyushkin/ringkeeper-connect/releases).
 
+## 0.2.23
+
+- **A simpler icon.** The keys are gone: the icon is now the ring with the cloud and plug
+  inside, its cord running down to the ring, so it stays clear at small sizes (the taskbar,
+  the tray and the Mac menu bar). The window's logo matches. Windows may show the old icon for
+  a little while after updating, until it refreshes its icon cache.
+
 ## 0.2.22
 
 - **Slow tools get time to start.** Some tools download a lot the first time they start
