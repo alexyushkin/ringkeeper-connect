@@ -7,10 +7,10 @@ import { ToolError } from "../types.js";
 export interface DraftInput {
   fromAddress: string;
   fromName?: string;
-  /** Addresses, as a list or separated by commas. */
-  to: string[] | string;
-  cc?: string[] | string;
-  bcc?: string[] | string;
+  /** Addresses, as a list or separated by commas, or already split into name and address. */
+  to: Recipients;
+  cc?: Recipients;
+  bcc?: Recipients;
   subject: string;
   /** Plain text. Any line endings. */
   text: string;
@@ -28,6 +28,8 @@ export interface BuiltDraft {
   /** Its Date header. */
   date: string;
 }
+
+export type Recipients = string | Array<string | { name?: string; address: string }>;
 
 const CRLF = "\r\n";
 /** An address we accept: local@domain, no spaces or brackets. The domain may be non-English (made ASCII). */
@@ -49,6 +51,7 @@ export function cleanAddress(raw: string, what = "address"): string {
  */
 export function parseRecipients(value: unknown, what: string): Array<{ name?: string; address: string }> {
   const items: string[] = [];
+  const split: Array<{ name?: string; address: string }> = [];
   const push = (s: string) => {
     let quoted = false;
     let cur = "";
@@ -61,10 +64,20 @@ export function parseRecipients(value: unknown, what: string): Array<{ name?: st
     }
     items.push(cur);
   };
-  if (Array.isArray(value)) value.forEach((v) => push(String(v ?? "")));
+  if (Array.isArray(value)) {
+    for (const v of value) {
+      if (v && typeof v === "object" && typeof (v as { address?: unknown }).address === "string") {
+        const m = v as { name?: unknown; address: string };
+        const name = typeof m.name === "string" ? m.name.trim() : "";
+        split.push({ ...(name ? { name } : {}), address: cleanAddress(m.address, `${what} address`) });
+      } else push(String(v ?? ""));
+    }
+  }
   else if (typeof value === "string") push(value);
   else if (value !== undefined && value !== null) throw new ToolError(`${what} must be a list of email addresses.`);
-  return items
+  return [
+    ...split,
+    ...items
     .map((s) => s.trim())
     .filter(Boolean)
     .map((s) => {
@@ -72,7 +85,8 @@ export function parseRecipients(value: unknown, what: string): Array<{ name?: st
       if (!m) return { address: cleanAddress(s, `${what} address`) };
       const name = m[1]!.trim().replace(/^"(.*)"$/, "$1").replace(/\\(.)/g, "$1").trim();
       return { ...(name ? { name } : {}), address: cleanAddress(m[2]!, `${what} address`) };
-    });
+    }),
+  ];
 }
 
 const isAscii = (s: string) => /^[\x20-\x7e]*$/.test(s);
@@ -211,15 +225,68 @@ export function buildDraft(input: DraftInput, now = new Date(), id: string = ran
 
 /** Decodes RFC 2047 encoded-words in a header read back from the server (B and Q, UTF-8 and Latin-1). */
 export function decodeWords(value: string): string {
-  return value
-    .replace(/\?=\s+=\?/g, "?==?")
-    .replace(/=\?([^?]+)\?([BbQq])\?([^?]*)\?=/g, (_whole, charset: string, kind: string, data: string) => {
-      const bytes = kind.toUpperCase() === "B" ? Buffer.from(data, "base64") : Buffer.from(data.replace(/_/g, " ").replace(/=([0-9A-Fa-f]{2})/g, (_m, h: string) => String.fromCharCode(parseInt(h, 16))), "latin1");
-      const cs = charset.toLowerCase().split("*")[0]!;
-      try {
-        return new TextDecoder(cs === "utf8" ? "utf-8" : cs).decode(bytes);
-      } catch {
-        return bytes.toString("utf8");
+  const word = /=\?([^?]+)\?([BbQq])\?([^?]*)\?=/g;
+  const bytesOf = (kind: string, data: string) =>
+    kind.toUpperCase() === "B"
+      ? Buffer.from(data, "base64")
+      : Buffer.from(data.replace(/_/g, " ").replace(/=([0-9A-Fa-f]{2})/g, (_m, h: string) => String.fromCharCode(parseInt(h, 16))), "latin1");
+  const decode = (charset: string, bytes: Buffer) => {
+    const cs = charset.toLowerCase().split("*")[0]!;
+    try {
+      return new TextDecoder(cs === "utf8" ? "utf-8" : cs).decode(bytes);
+    } catch {
+      return bytes.toString("utf8");
+    }
+  };
+  // Words next to each other in the same charset are joined before decoding: some mail apps
+  // split one character's bytes across two words.
+  return value.replace(/=\?[^?]+\?[BbQq]\?[^?]*\?=(?:\s+=\?[^?]+\?[BbQq]\?[^?]*\?=)*/g, (run) => {
+    let out = "";
+    let charset = "";
+    let pending: Buffer[] = [];
+    for (const m of run.matchAll(word)) {
+      if (pending.length && m[1]!.toLowerCase() !== charset) {
+        out += decode(charset, Buffer.concat(pending));
+        pending = [];
       }
-    });
+      charset = m[1]!.toLowerCase();
+      pending.push(bytesOf(m[2]!, m[3]!));
+    }
+    return out + (pending.length ? decode(charset, Buffer.concat(pending)) : "");
+  });
+}
+
+/** A reply's subject: "Re: " added once (not to a subject that already starts with Re:, AW:, Sv:…). */
+export function replySubject(subject: string): string {
+  const s = subject.replace(/\s+/g, " ").trim();
+  return /^(re|aw|sv|vs|antw|odp|ref|res|rif|ynt|отв|ответ)\s*(\[\d+\]|\(\d+\))?\s*:/i.test(s) ? s : `Re: ${s}`;
+}
+
+/**
+ * A reply's References: the earlier message's References (or its In-Reply-To), then its own
+ * Message-ID. Very long threads keep the first and the most recent ones.
+ */
+export function replyReferences(references: string[], inReplyTo: string[], messageId: string | undefined): string[] {
+  const ok = (id: string) => /^<[^\s<>@]+@[^\s<>@]+>$/.test(id);
+  const chain = [...(references.length ? references : inReplyTo), ...(messageId ? [messageId] : [])].filter(ok);
+  const unique = chain.filter((v, i) => chain.indexOf(v) === i);
+  return unique.length > 20 ? [unique[0]!, ...unique.slice(-19)] : unique;
+}
+
+/** "Tue, 8 Dec 2026 at 10:15", in this computer's time zone. */
+export function replyDate(d: Date): string {
+  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${days[d.getDay()]}, ${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()} at ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/** The reply's text: what the person wrote, then the earlier message quoted with ">" under "On <date>, <name> wrote:". */
+export function replyText(body: string, earlier: { who: string; date?: Date; text: string; cut?: boolean }): string {
+  const mine = body.replace(/\r\n?/g, "\n").replace(/\s+$/, "");
+  const said = earlier.date && !Number.isNaN(earlier.date.getTime()) ? `On ${replyDate(earlier.date)}, ${earlier.who} wrote:` : `${earlier.who} wrote:`;
+  const text = earlier.text.replace(/\r\n?/g, "\n").replace(/\s+$/, "");
+  const quoted = text ? text.split("\n").map((l) => (l.startsWith(">") ? `>${l}` : l ? `> ${l}` : ">")) : [];
+  if (earlier.cut) quoted.push("> [The rest of the earlier message isn't included here.]");
+  return `${mine}\n\n${said}\n${quoted.join("\n")}`;
 }

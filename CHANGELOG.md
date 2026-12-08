@@ -4,6 +4,18 @@ What's new in each version of Ringkeeper Connect, in plain words. A release's pa
 shows its section under "What's new". Versions before 0.2.0-beta.16 are described on their
 [release pages](https://github.com/alexyushkin/ringkeeper-connect/releases).
 
+## 0.2.21
+
+- **Email (IMAP) reads mail and drafts replies.** The AI can now list a mailbox's folders, list
+  and search messages, and read one: who it's from and to, the subject and date, its text (made
+  plain from HTML when needed, with quoted earlier mail marked) and the names and sizes of its
+  attachments, which are never opened. Reading never marks a message as read. It can also draft a
+  reply: it fills in who it goes to (everyone, with reply all, except you), "Re:" once, the
+  earlier message quoted below, and keeps it in the same conversation in your mail app. Replies
+  are saved in Drafts for you to review and send; it still can't send email, and nothing outside
+  Drafts is ever changed. On a client set to Look only, it can read but not save drafts.
+- **Fixed:** the Email (IMAP) card refused some email addresses (any with an "s" before the @).
+
 ## 0.2.20
 
 - **Work on several clients at once.** The AI can now name the client an action is for, and it

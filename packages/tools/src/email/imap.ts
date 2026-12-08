@@ -1,6 +1,7 @@
-// A small IMAP client (RFC 9051 / 3501), just enough to keep drafts: sign in, find the Drafts
-// folder, save a message into it, list it, and delete one message from it. IMAP is for reading
-// and filing mail; it has no way to send any, and nothing here talks to an outgoing mail server.
+// A small IMAP client (RFC 9051 / 3501), just enough to read mail and keep drafts: sign in, list
+// folders, search and read messages without marking them read, save a message into Drafts, and
+// delete one message from it. IMAP is for reading and filing mail; it has no way to send any,
+// and nothing here talks to an outgoing mail server.
 import net from "node:net";
 import tls from "node:tls";
 import { ToolError } from "../types.js";
@@ -16,8 +17,25 @@ export interface MailServer {
   timeoutMs?: number;
 }
 
-/** A value in a server response: an atom or string, NIL, a literal's text, or a parenthesised list. */
-export type ImapValue = string | null | ImapValue[];
+/** A value in a server response: an atom or string, NIL, a literal's bytes, or a parenthesised list. */
+export type ImapValue = string | Buffer | null | ImapValue[];
+
+/** A value as text (a literal's bytes read as UTF-8); "" for NIL or a list. */
+export function valueText(v: ImapValue | undefined): string {
+  if (typeof v === "string") return v;
+  if (Buffer.isBuffer(v)) return v.toString("utf8");
+  return "";
+}
+
+/** A message's UID, flags, arrival date, size, structure and the sections asked for (by name, like "HEADER" or "1.2"). */
+export interface FetchRecord {
+  uid: number;
+  flags: string[];
+  internalDate?: string;
+  size?: number;
+  structure?: ImapValue[];
+  sections: Map<string, Buffer>;
+}
 
 export interface Untagged {
   /** The line as text (literals replaced by their text). */
@@ -72,7 +90,7 @@ export function decodeFolderName(name: string): string {
 // ---------- reading responses ----------
 
 /** Parses one response line (with its literals already put in) into values. */
-export function parseValues(text: string, literals: string[]): ImapValue[] {
+export function parseValues(text: string, literals: Array<string | Buffer>): ImapValue[] {
   let i = 0;
   const list = (): ImapValue[] => {
     const out: ImapValue[] = [];
@@ -232,9 +250,9 @@ export class ImapConnection {
   }
 
   /** One response, with any literals ({n} then n bytes) read in. */
-  private async readLine(): Promise<{ text: string; literals: string[] }> {
+  private async readLine(): Promise<{ text: string; literals: Buffer[] }> {
     let text = "";
-    const literals: string[] = [];
+    const literals: Buffer[] = [];
     for (;;) {
       const line = await this.waitFor(() => {
         const at = this.buffer.indexOf("\r\n");
@@ -248,7 +266,7 @@ export class ImapConnection {
       const size = Number(lit[1]);
       const data = await this.waitFor(() => {
         if (this.buffer.length < size) return undefined;
-        const d = this.buffer.subarray(0, size).toString("utf8");
+        const d = Buffer.from(this.buffer.subarray(0, size));
         this.buffer = this.buffer.subarray(size);
         return d;
       });
@@ -305,7 +323,7 @@ export class ImapConnection {
       .filter((u) => /^\* LIST /i.test(u.line))
       .map((u) => {
         const [, , flags, , name] = u.values as [string, string, ImapValue[], ImapValue, ImapValue];
-        const raw = typeof name === "string" ? name : "";
+        const raw = valueText(name);
         return { name: decodeFolderName(raw), raw, flags: (Array.isArray(flags) ? flags : []).map((f) => String(f).toLowerCase()) };
       })
       .filter((f) => f.raw);
@@ -325,32 +343,81 @@ export class ImapConnection {
     return m ? { uidValidity: Number(m[1]), uid: Number(m[2]) } : {};
   }
 
-  async search(criteria: string): Promise<number[]> {
-    const { untagged } = await this.command(`UID SEARCH ${criteria}`);
-    return untagged.filter((u) => /^\* SEARCH/i.test(u.line)).flatMap((u) => u.line.slice(8).trim().split(/\s+/).filter(Boolean).map(Number));
+  /** A folder's message count and how many are unread, without opening it. */
+  async status(rawName: string): Promise<{ messages: number; unseen: number }> {
+    const { untagged } = await this.command(`STATUS ${quoted(rawName) ?? `"${rawName}"`} (MESSAGES UNSEEN)`);
+    const line = untagged.find((u) => /^\* STATUS /i.test(u.line));
+    const items = line?.values.find((v, i) => i >= 3 && Array.isArray(v));
+    const out = { messages: 0, unseen: 0 };
+    if (Array.isArray(items)) {
+      for (let i = 0; i + 1 < items.length; i += 2) {
+        const key = valueText(items[i]).toUpperCase();
+        if (key === "MESSAGES") out.messages = Number(valueText(items[i + 1])) || 0;
+        if (key === "UNSEEN") out.unseen = Number(valueText(items[i + 1])) || 0;
+      }
+    }
+    return out;
+  }
+
+  /** UIDs in the open folder matching the criteria. Each "{}" is one of `literals` (for non-English words). */
+  async search(criteria: string, literals: string[] = []): Promise<number[]> {
+    const charset = literals.some((l) => /[^\x20-\x7e]/.test(l)) ? "CHARSET UTF-8 " : "";
+    const { untagged } = await this.command(`UID SEARCH ${charset}${criteria}`, { literals });
+    return untagged
+      .filter((u) => /^\* SEARCH/i.test(u.line))
+      .flatMap((u) => u.line.slice(8).trim().split(/\s+/))
+      .map(Number)
+      .filter((n) => Number.isInteger(n) && n > 0);
+  }
+
+  /**
+   * Fetches items for these UIDs from the open folder. Bodies must be asked for with
+   * BODY.PEEK, which never marks a message read; anything else is refused here.
+   */
+  async fetch(uids: number[], items: string): Promise<FetchRecord[]> {
+    if (!uids.length) return [];
+    if (/\b(BODY\[|RFC822(\.TEXT)?\b(?!\.SIZE)|BINARY\[)/i.test(items.replace(/BODY\.PEEK\[/gi, ""))) throw new Error("only BODY.PEEK may be fetched");
+    const { untagged } = await this.command(`UID FETCH ${uids.join(",")} (UID ${items})`);
+    const out: FetchRecord[] = [];
+    for (const u of untagged) {
+      if (!/^\* \d+ FETCH /i.test(u.line)) continue;
+      const list = u.values[3];
+      if (!Array.isArray(list)) continue;
+      const rec: FetchRecord = { uid: 0, flags: [], sections: new Map() };
+      for (let i = 0; i + 1 < list.length; i += 2) {
+        const key = valueText(list[i]).toUpperCase();
+        const val = list[i + 1];
+        if (key === "UID") rec.uid = Number(valueText(val));
+        else if (key === "FLAGS") rec.flags = (Array.isArray(val) ? val : []).map((f) => valueText(f).toLowerCase());
+        else if (key === "INTERNALDATE") rec.internalDate = valueText(val);
+        else if (key === "RFC822.SIZE") rec.size = Number(valueText(val)) || 0;
+        else if (key === "BODYSTRUCTURE" && Array.isArray(val)) rec.structure = val;
+        else {
+          const section = /^BODY\[(.*)\](<\d+>)?$/.exec(key);
+          if (section) rec.sections.set(section[1]!.replace(/\s+/g, " "), Buffer.isBuffer(val) ? val : Buffer.from(valueText(val), "utf8"));
+        }
+      }
+      if (rec.uid && !out.some((r) => r.uid === rec.uid)) out.push(rec);
+      else if (rec.uid) {
+        // A server may split one message's items over two responses: merge them.
+        const prev = out.find((r) => r.uid === rec.uid)!;
+        rec.sections.forEach((v, k) => prev.sections.set(k, v));
+        prev.structure ??= rec.structure;
+        prev.size ??= rec.size;
+        prev.internalDate ??= rec.internalDate;
+        if (rec.flags.length) prev.flags = rec.flags;
+      }
+    }
+    return out;
   }
 
   /** UID, flags, arrival date and the chosen headers of each message (headers as raw text). */
   async fetchHeaders(uids: number[], fields: string[]): Promise<Array<{ uid: number; flags: string[]; internalDate?: string; headers: string }>> {
-    if (!uids.length) return [];
-    const { untagged } = await this.command(`UID FETCH ${uids.join(",")} (UID FLAGS INTERNALDATE BODY.PEEK[HEADER.FIELDS (${fields.join(" ")})])`);
-    const out: Array<{ uid: number; flags: string[]; internalDate?: string; headers: string }> = [];
-    for (const u of untagged) {
-      if (!/^\* \d+ FETCH /i.test(u.line)) continue;
-      const items = u.values[3];
-      if (!Array.isArray(items)) continue;
-      const rec: { uid: number; flags: string[]; internalDate?: string; headers: string } = { uid: 0, flags: [], headers: "" };
-      for (let i = 0; i + 1 < items.length; i += 2) {
-        const key = String(items[i]).toUpperCase();
-        const val = items[i + 1];
-        if (key === "UID") rec.uid = Number(val);
-        else if (key === "FLAGS") rec.flags = (Array.isArray(val) ? val : []).map((f) => String(f).toLowerCase());
-        else if (key === "INTERNALDATE" && typeof val === "string") rec.internalDate = val;
-        else if (key.startsWith("BODY[")) rec.headers = typeof val === "string" ? val : "";
-      }
-      if (rec.uid) out.push(rec);
-    }
-    return out;
+    const rows = await this.fetch(uids, `FLAGS INTERNALDATE BODY.PEEK[HEADER.FIELDS (${fields.join(" ")})]`);
+    return rows.map((r) => {
+      const key = [...r.sections.keys()].find((k) => k.startsWith("HEADER"));
+      return { uid: r.uid, flags: r.flags, ...(r.internalDate ? { internalDate: r.internalDate } : {}), headers: key ? r.sections.get(key)!.toString("utf8") : "" };
+    });
   }
 
   /** Marks one message deleted, and removes it for good when the server can remove just that one (UIDPLUS). */

@@ -1026,15 +1026,16 @@
       "id": "email_imap",
       "name": "Email (IMAP)",
       "group": "Marketing and email",
-      "description": "Save email drafts into a mailbox's Drafts folder, for you to review and send yourself. It can't send email.",
+      "description": "Read and search a mailbox, and save drafts (new emails and replies) for you to review and send yourself. It can't send email.",
       "tags": [
-        "Drafts only"
+        "Can't send"
       ],
       "notes": [
-        "It can't send email: it only saves drafts into the mailbox's Drafts folder. You review each one and send it from your own mail app.",
+        "It can't send email. The AI can read and search the mailbox and save drafts (new emails and replies) into its Drafts folder; you review each one and send it from your own mail app.",
+        "Reading never marks a message as read, and nothing outside the Drafts folder is ever changed, moved or deleted. Attachments are listed by name and size only, never opened.",
         "It works with any mailbox you can open with an email app (IMAP), on this computer, so it reaches mail servers the cloud can't. Use an app password if your mail provider offers one.",
         "Private Email (Namecheap): turn on IMAP under Settings > Connect third-party apps in Private Email webmail before Test connection.",
-        "The AI can save a draft, list the drafts, and delete a draft it names (Ringkeeper Connect asks you first, unless this client works freely). It only deletes messages in the Drafts folder that are marked as drafts."
+        "The AI can delete a draft it names (Ringkeeper Connect asks you first, unless this client works freely). It only deletes messages in the Drafts folder that are marked as drafts. On a client set to Look only, it can read mail but not save drafts."
       ],
       "options": [
         {
@@ -1104,7 +1105,7 @@
               "label": "Email address",
               "required": true,
               "placeholder": "you@example.com",
-              "pattern": "^[^s@]+@[^s@]+.[^s@]+$",
+              "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
               "patternHint": "Type the full email address, like you@example.com."
             },
             {

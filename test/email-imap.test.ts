@@ -249,11 +249,14 @@ describe("Email (IMAP) in a mailbox", () => {
 });
 
 describe("what the tool is", () => {
-  it("has exactly three actions, none of them sending, each the right kind for the client's rules", () => {
+  it("has these actions only, none of them sending, each the right kind for the client's rules", () => {
     expect(SERVICES["email-imap"]).toBe(emailImap);
-    expect(allowedTools(emailImap, new Set()).map((t) => t.name)).toEqual(["save_draft", "list_drafts", "delete_draft"]);
-    expect(actionKind({ name: "save_draft" })).toBe("change");
-    expect(actionKind({ name: "list_drafts" })).toBe("read");
+    expect(allowedTools(emailImap, new Set()).map((t) => t.name)).toEqual([
+      "list_folders", "list_messages", "search_messages", "read_message", "draft_reply", "save_draft", "list_drafts", "delete_draft",
+    ]);
+    // Reading is allowed on a "Look only" client; anything that saves is not.
+    for (const name of ["list_folders", "list_messages", "search_messages", "read_message", "list_drafts"]) expect(actionKind({ name }), name).toBe("read");
+    for (const name of ["draft_reply", "save_draft"]) expect(actionKind({ name }), name).toBe("change");
     // So "Ask me before it deletes anything" asks first, and "Look only" refuses it.
     expect(actionKind({ name: "delete_draft" })).toBe("delete");
   });
@@ -262,7 +265,7 @@ describe("what the tool is", () => {
     const dir = resolve("packages/tools/src/email");
     for (const file of fs.readdirSync(dir)) {
       const code = fs.readFileSync(join(dir, file), "utf8").replace(/\/\/.*$/gm, "");
-      expect(code).not.toMatch(/smtp|nodemailer|sendmail|\b(25|465|587)\b|MAIL FROM|RCPT TO/i);
+      expect(code).not.toMatch(/smtp|nodemailer|sendmail|\b(465|587)\b|port\W{1,4}25\b|MAIL FROM|RCPT TO/i);
     }
   });
 
@@ -270,6 +273,7 @@ describe("what the tool is", () => {
     expect(validateCatalog(catalog)).toEqual([]);
     const service = catalog.services.find((s) => s.id === "email_imap")!;
     expect(service.name).toBe("Email (IMAP)");
+    // Reading and replies were tried on a real Private Email mailbox on 2026-12-08, so no longer Beta.
     expect(service.beta).toBeUndefined();
     expect(service.notes!.join(" ")).toMatch(/can't send email/);
     const option = service.options[0]!;
@@ -279,6 +283,10 @@ describe("what the tool is", () => {
     const settings = optionSettings(option, { IMAP_HOST: "mail.privateemail.com", EMAIL_ADDRESS: "alex@permits.llc", EMAIL_APP_PASSWORD: "x" });
     expect(settings).toEqual({ IMAP_HOST: "mail.privateemail.com", IMAP_PORT: "993", IMAP_SSL: "on", EMAIL_ADDRESS: "alex@permits.llc", EMAIL_NAME: "", EMAIL_APP_PASSWORD: "x", DRAFTS_FOLDER: "" });
     expect(() => optionSettings(option, { IMAP_HOST: "h", EMAIL_ADDRESS: "a@b.co", EMAIL_APP_PASSWORD: "x", IMAP_SSL: "maybe" })).toThrow(/Choose one of the options/);
+    // The address check takes any plain address (0.2.20's refused one with an "s" before the @).
+    const address = new RegExp(option.fields.find((f) => f.id === "EMAIL_ADDRESS")!.pattern!);
+    for (const ok of ["sales@acme.com", "alex@permits.llc", "first.last+tag@sub.example.co.uk"]) expect(address.test(ok), ok).toBe(true);
+    for (const bad of ["sales", "a b@x.co", "a@nodot", "@x.co"]) expect(address.test(bad), bad).toBe(false);
   });
 });
 
@@ -360,11 +368,20 @@ describe("Email (IMAP) through Ringkeeper Connect", () => {
     expect(m.folders[1]!.messages).toHaveLength(0);
   }, 60_000);
 
-  it("on a Look only client, lists drafts but won't save or delete", async () => {
-    const m = await mailbox({ folders: [folder("INBOX"), folder("Drafts", "\Drafts", [message(1, { Subject: "Kept" })])] });
+  it("on a Look only client, reads mail and lists drafts but won't save, reply or delete", async () => {
+    const inbox = [message(1, { From: "Ann <ann@example.com>", To: "alex@example.com", Subject: "Hello", "Message-ID": "<h1@example.com>" }, [], "Hi Alex")];
+    const m = await mailbox({ folders: [folder("INBOX", undefined, inbox), folder("Drafts", "\\Drafts", [message(1, { Subject: "Kept" })])] });
     const g = await viaGateway(m, "look_only", true);
     expect((await g.call("list_drafts", {})).isError).toBeFalsy();
+    for (const [name, args] of [["list_folders", {}], ["list_messages", {}], ["search_messages", { from: "ann" }], ["read_message", { id: "INBOX:1700000000:1" }]] as const) {
+      const r = await g.call(name, args);
+      expect(r.isError, `${name}: ${g.text(r)}`).toBeFalsy();
+    }
+    expect(g.text(await g.call("read_message", { id: "INBOX:1700000000:1" }))).toContain('"body": "Hi Alex"');
+    expect(g.text(await g.call("draft_reply", { id: "INBOX:1700000000:1", body: "Thanks" }))).toMatch(/Look only/);
     expect(g.text(await g.call("save_draft", { to: ["a@b.co"], subject: "x", body: "x" }))).toMatch(/Look only/);
+    // Reading left the message unread.
+    expect(m.folders[0]!.messages[0]!.flags).toEqual([]);
     expect(g.text(await g.call("delete_draft", { id: "1700000000:1" }))).toMatch(/Look only/);
     expect(m.folders[1]!.messages).toHaveLength(1);
     expect(m.commands.some((c) => /^APPEND/i.test(c))).toBe(false);

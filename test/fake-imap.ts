@@ -1,6 +1,9 @@
 // A stand-in IMAP server for tests: one mailbox, plain text on this computer only, with just the
 // commands the Email (IMAP) tool uses. It records every command so tests can see what was asked.
+// Like a real server, fetching a body without .PEEK from a folder opened with SELECT marks the
+// message read, so tests can check the tool never does.
 import net from "node:net";
+import { decodeWords } from "../packages/tools/src/email/mime.js";
 
 export interface FakeMessage {
   uid: number;
@@ -42,8 +45,137 @@ export function folder(name: string, special?: string, messages: FakeMessage[] =
 }
 
 export function message(uid: number, headers: Record<string, string>, flags: string[] = ["\\Draft", "\\Seen"], body = "Hello"): FakeMessage {
-  const raw = Object.entries(headers).map(([k, v]) => `${k}: ${v}`).join(CRLF) + CRLF + CRLF + body + CRLF;
+  const raw = Object.entries(headers).map(([k, v]) => `${k}: ${v}`).join(CRLF) + CRLF + CRLF + body.replace(/\r?\n/g, CRLF) + CRLF;
   return { uid, flags, raw };
+}
+
+// ---------- a little MIME reading, to describe messages the way a real server does ----------
+
+interface Node {
+  head: string;
+  headers: Record<string, string>;
+  body: Buffer;
+  type: string;
+  subtype: string;
+  params: Record<string, string>;
+  children?: Node[];
+}
+
+function headersOf(head: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of head.replace(/\r\n[ \t]+/g, " ").split(CRLF)) {
+    const at = line.indexOf(":");
+    if (at > 0) out[line.slice(0, at).trim().toLowerCase()] = line.slice(at + 1).trim();
+  }
+  return out;
+}
+
+function paramsOf(value: string): { main: string; params: Record<string, string> } {
+  const [main, ...rest] = value.split(";");
+  const params: Record<string, string> = {};
+  for (const p of rest) {
+    const at = p.indexOf("=");
+    if (at > 0) params[p.slice(0, at).trim().toLowerCase()] = p.slice(at + 1).trim().replace(/^"(.*)"$/, "$1");
+  }
+  return { main: (main ?? "").trim().toLowerCase(), params };
+}
+
+function parseNode(raw: Buffer): Node {
+  const text = raw.toString("latin1");
+  const at = text.indexOf(CRLF + CRLF);
+  const head = at < 0 ? text : text.slice(0, at);
+  const body = at < 0 ? Buffer.alloc(0) : raw.subarray(at + 4);
+  const headers = headersOf(Buffer.from(head, "latin1").toString("utf8"));
+  const { main, params } = paramsOf(headers["content-type"] ?? "text/plain; charset=us-ascii");
+  const [type, subtype] = main.split("/");
+  const node: Node = { head: Buffer.from(head, "latin1").toString("utf8"), headers, body, type: type ?? "text", subtype: subtype ?? "plain", params };
+  if (node.type === "multipart" && params.boundary) {
+    const b = body.toString("latin1");
+    const marker = `--${params.boundary}`;
+    const pieces = b.split(new RegExp(`(?:^|\\r\\n)${marker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+    node.children = pieces
+      .slice(1)
+      .filter((piece) => !piece.startsWith("--"))
+      .map((piece) => parseNode(Buffer.from(piece.replace(/^[ \t]*\r\n/, ""), "latin1")));
+  }
+  return node;
+}
+
+function q(s: string | undefined): string {
+  return s === undefined ? "NIL" : quote(s);
+}
+
+function list(params: Record<string, string>): string {
+  const entries = Object.entries(params);
+  return entries.length ? `(${entries.map(([k, v]) => `${quote(k)} ${quote(v)}`).join(" ")})` : "NIL";
+}
+
+function structure(n: Node): string {
+  if (n.children) return `(${n.children.map(structure).join("")} ${quote(n.subtype)} ${list({ boundary: n.params.boundary ?? "" })} NIL NIL NIL)`;
+  const dsp = n.headers["content-disposition"] ? paramsOf(n.headers["content-disposition"]) : undefined;
+  const lines = n.type === "text" ? ` ${n.body.toString("latin1").split(CRLF).length}` : "";
+  const enc = n.headers["content-transfer-encoding"] ?? "7bit";
+  const dspText = dsp ? `(${quote(dsp.main)} ${list(dsp.params)})` : "NIL";
+  return `(${quote(n.type)} ${quote(n.subtype)} ${list(n.params)} ${q(n.headers["content-id"])} NIL ${quote(enc)} ${n.body.length}${lines} NIL ${dspText} NIL NIL)`;
+}
+
+/** A part by its section number ("1", "2.1"); a message that isn't multipart has just part 1. */
+function partAt(root: Node, section: string): Node | undefined {
+  let node: Node | undefined = root;
+  for (const n of section.split(".").map(Number)) {
+    if (!node) return undefined;
+    if (!node.children) return n === 1 ? node : undefined;
+    node = node.children[n - 1];
+  }
+  return node;
+}
+
+/** What the server says a message's date is, for SINCE and BEFORE. */
+function arrived(m: FakeMessage): Date {
+  const d = new Date(m.internalDate ?? headersOf(m.raw.split(CRLF + CRLF)[0]!).date ?? "2026-12-08T07:00:00Z");
+  return Number.isNaN(d.getTime()) ? new Date("2026-12-08T07:00:00Z") : d;
+}
+
+function day(text: string): number {
+  const [d, mon, y] = text.split("-");
+  return Date.UTC(Number(y), ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf((mon ?? "").toLowerCase()), Number(d));
+}
+
+/** UID SEARCH: the criteria the tool uses, all of which must match. */
+function matches(m: FakeMessage, crit: string[]): boolean {
+  const head = headersOf(m.raw.split(CRLF + CRLF)[0]!);
+  const has = (field: string, value: string) => decodeWords(head[field] ?? "").toLowerCase().includes(value.toLowerCase());
+  const at = arrived(m);
+  const dayOf = Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate());
+  for (let i = 0; i < crit.length; i++) {
+    const c = crit[i]!.toUpperCase();
+    const v = crit[i + 1] ?? "";
+    if (c === "ALL") continue;
+    if (c === "CHARSET") i++;
+    else if (c === "UNSEEN") {
+      if (m.flags.includes("\\Seen")) return false;
+    } else if (c === "SEEN") {
+      if (!m.flags.includes("\\Seen")) return false;
+    } else if (c === "SINCE") {
+      i++;
+      if (dayOf < day(v)) return false;
+    } else if (c === "BEFORE") {
+      i++;
+      if (dayOf >= day(v)) return false;
+    } else if (c === "FROM" || c === "TO" || c === "SUBJECT" || c === "CC") {
+      i++;
+      if (!has(c.toLowerCase(), v)) return false;
+    } else if (c === "TEXT") {
+      i++;
+      if (!decodeWords(m.raw).toLowerCase().includes(v.toLowerCase())) return false;
+    } else if (c === "HEADER") {
+      const name = v.toLowerCase();
+      const want = crit[i + 2] ?? "";
+      i += 2;
+      if (!headerFields(m.raw, [name]).toLowerCase().includes(want.toLowerCase())) return false;
+    } else throw new Error(`the stand-in server doesn't know the search ${c}`);
+  }
+  return true;
 }
 
 function headerFields(raw: string, fields: string[]): string {
@@ -112,6 +244,7 @@ export async function fakeImap(opts: FakeImapOptions = {}): Promise<FakeImap> {
     let buffer = Buffer.alloc(0);
     let authed = false;
     let selected: FakeFolder | undefined;
+    let readOnly = false;
     // A command waiting for its literal: its text so far, the literal's size, and the rest.
     let pending: { line: string; size: number; literals: string[]; read?: boolean } | undefined;
     const send = (s: string) => socket.write(s + CRLF);
@@ -151,10 +284,17 @@ export async function fakeImap(opts: FakeImapOptions = {}): Promise<FakeImap> {
         }
         return ok();
       }
+      if (cmd === "STATUS") {
+        const f = find(words[1] ?? "");
+        if (!f) return no("no such folder");
+        send(`* STATUS ${quote(f.name)} (MESSAGES ${f.messages.length} UNSEEN ${f.messages.filter((x) => !x.flags.includes("\\Seen")).length})`);
+        return ok();
+      }
       if (cmd === "SELECT" || cmd === "EXAMINE") {
         const f = find(words[1] ?? "");
         if (!f) return no("no such folder");
         selected = f;
+        readOnly = cmd === "EXAMINE";
         send(`* ${f.messages.length} EXISTS`);
         send(`* OK [UIDVALIDITY ${f.uidValidity}] UIDs valid`);
         return ok(`[${cmd === "EXAMINE" ? "READ-ONLY" : "READ-WRITE"}] selected`);
@@ -171,22 +311,49 @@ export async function fakeImap(opts: FakeImapOptions = {}): Promise<FakeImap> {
         const sub = (words[1] ?? "").toUpperCase();
         if (!selected) return no("nothing selected");
         if (sub === "SEARCH") {
-          const crit = words.slice(2);
-          let found = selected.messages;
-          if ((crit[0] ?? "").toUpperCase() === "HEADER") {
-            const name = (crit[1] ?? "").toLowerCase();
-            found = found.filter((m) => headerFields(m.raw, [name]).toLowerCase().includes((crit[2] ?? "").toLowerCase()));
-          }
+          const found = selected.messages.filter((m) => matches(m, words.slice(2)));
           send(`* SEARCH${found.map((m) => ` ${m.uid}`).join("")}`);
           return ok();
         }
         if (sub === "FETCH") {
           const set = (words[2] ?? "").split(",").map(Number);
-          const fields = /HEADER\.FIELDS \(([^)]*)\)/i.exec(rest)?.[1]?.split(" ") ?? [];
+          const items = (words[3] ?? "").replace(/^\(|\)$/g, "");
+          // Items: atoms, and BODY sections with their brackets (and field lists) kept whole.
+          const wanted = items.match(/BODY(\.PEEK)?\[[^\]]*\](<\d+\.\d+>)?|[A-Z0-9.]+/gi) ?? [];
           selected.messages.forEach((m, i) => {
             if (!set.includes(m.uid)) return;
-            const h = headerFields(m.raw, fields);
-            socket.write(`* ${i + 1} FETCH (UID ${m.uid} FLAGS (${m.flags.join(" ")}) INTERNALDATE "08-Dec-2026 07:00:00 +0000" BODY[HEADER.FIELDS (${fields.join(" ")})] {${Buffer.byteLength(h)}}${CRLF}${h})${CRLF}`);
+            const raw = Buffer.from(m.raw, "utf8");
+            const root = parseNode(raw);
+            const out: Array<string | Buffer> = [];
+            for (const item of wanted) {
+              const up = item.toUpperCase();
+              if (up === "UID") out.push(`UID ${m.uid}`);
+              else if (up === "FLAGS") continue;
+              else if (up === "INTERNALDATE") out.push(`INTERNALDATE "08-Dec-2026 07:00:00 +0000"`);
+              else if (up === "RFC822.SIZE") out.push(`RFC822.SIZE ${raw.length}`);
+              else if (up === "BODYSTRUCTURE") out.push(`BODYSTRUCTURE ${structure(root)}`);
+              else if (up.startsWith("BODY")) {
+                const b = /^BODY(\.PEEK)?\[([^\]]*)\](?:<(\d+)\.(\d+)>)?$/i.exec(item)!;
+                if (!b[1] && !readOnly && !m.flags.includes("\\Seen")) m.flags.push("\\Seen");
+                const section = b[2]!;
+                let data: Buffer;
+                if (/^HEADER\.FIELDS/i.test(section)) data = Buffer.from(headerFields(m.raw, /\(([^)]*)\)/.exec(section)![1]!.split(" ")), "utf8");
+                else if (section.toUpperCase() === "HEADER") data = Buffer.from(`${root.head}${CRLF}${CRLF}`, "utf8");
+                else if (section.toUpperCase() === "TEXT") data = root.body;
+                else if (section === "") data = raw;
+                else data = partAt(root, section)?.body ?? Buffer.alloc(0);
+                if (b[3] !== undefined) data = data.subarray(Number(b[3]), Number(b[3]) + Number(b[4]));
+                out.push(`BODY[${section}]${b[3] !== undefined ? `<${b[3]}>` : ""} {${data.length}}${CRLF}`, data);
+              } else throw new Error(`the stand-in server doesn't know the fetch item ${item}`);
+            }
+            // Flags are written after the items are read, so a fetch that marks the message read shows it.
+            out.splice(1, 0, `FLAGS (${m.flags.join(" ")})`);
+            socket.write(`* ${i + 1} FETCH (`);
+            out.forEach((piece, n) => {
+              if (Buffer.isBuffer(piece)) socket.write(piece);
+              else socket.write((n > 0 ? " " : "") + piece);
+            });
+            socket.write(`)${CRLF}`);
           });
           return ok();
         }
