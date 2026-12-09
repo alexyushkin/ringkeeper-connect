@@ -59,6 +59,15 @@ const TOKEN_RENEW_BEFORE_MS = 2 * 60_000;
  */
 export const START_TIMEOUT_MS = 300_000;
 
+/**
+ * A web-based tool that couldn't be reached because of a momentary network problem (many tools
+ * starting at once, a dropped connection): tried again this many times, this far apart, before
+ * it's shown as not working. After that it keeps trying in the background, so the message
+ * clears by itself once the network is back.
+ */
+const NETWORK_RETRIES_MS = [2_000, 5_000];
+const NETWORK_ERROR = /fetch failed|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|socket hang up|network|UND_ERR/i;
+
 /** After a failed start, wait this long before trying again on the next request. */
 const RETRY_AFTER_MS = 30_000;
 
@@ -96,6 +105,9 @@ export class Upstream {
   private client?: Client;
   private starting?: Promise<void>;
   private failedAt = 0;
+  private lastStartError = "";
+  private retryTimer?: ReturnType<typeof setTimeout>;
+  private stopped = false;
   private readonly secretsToRedact: string[];
   private oauth?: StoredOAuthProvider;
   /** Last lines the program printed, to explain a failed start (e.g. an offline download). */
@@ -206,6 +218,40 @@ export class Upstream {
   }
 
   private async start(): Promise<void> {
+    this.stopped = false;
+    for (let attempt = 0; ; attempt++) {
+      await this.startOnce();
+      if (!this.networkFailure()) return;
+      const wait = NETWORK_RETRIES_MS[attempt];
+      if (wait === undefined) {
+        this.retryLater();
+        return;
+      }
+      this.log({ ev: "upstream_retry", client: this.owner.id, conn: this.conn.id, attempt: attempt + 1 });
+      this.status = "starting";
+      this.error = undefined;
+      await new Promise((r) => setTimeout(r, wait));
+      if (this.stopped) return;
+    }
+  }
+
+  /** The last start of a web-based tool failed because the network didn't answer. */
+  private networkFailure(): boolean {
+    return this.conn.kind === "remote" && this.status === "error" && NETWORK_ERROR.test(this.lastStartError);
+  }
+
+  /** Try a web-based tool again in the background, so its message clears once the network is back. */
+  private retryLater(): void {
+    if (this.retryTimer) return;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined;
+      if (!this.stopped && this.status === "error") void this.ensureStarted().catch(() => {});
+    }, RETRY_AFTER_MS + 1_000);
+    this.retryTimer.unref?.();
+  }
+
+  private async startOnce(): Promise<void> {
+    this.lastStartError = "";
     this.status = "starting";
     this.error = undefined;
     // Only Ringkeeper Connect's own tools may ask the person to allow something.
@@ -254,6 +300,7 @@ export class Upstream {
         this.failedAt = Date.now();
         this.error = this.explain(err);
       }
+      this.lastStartError = `${String(err)} ${String((err as { cause?: unknown })?.cause ?? "")}`;
       this.log({ ev: "upstream_error", client: this.owner.id, conn: this.conn.id, error: this.redact(String(err)).slice(0, 500) });
     } finally {
       this.onToolsChanged(this);
@@ -335,6 +382,9 @@ export class Upstream {
 
   async stop(): Promise<void> {
     const wasRunning = this.client;
+    this.stopped = true;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
     this.tokenExpiresAt = undefined;
     this.status = this.conn.missingKeys?.length ? "needs_key" : "stopped";
     this.client = undefined;

@@ -4,6 +4,13 @@ What's new in each version of Ringkeeper Connect, in plain words. A release's pa
 shows its section under "What's new". Versions before 0.2.0-beta.16 are described on their
 [release pages](https://github.com/alexyushkin/ringkeeper-connect/releases).
 
+## 0.2.24
+
+- **Fewer "Couldn't reach" messages.** A tool on the web (Netlify, Notion and others) that
+  doesn't answer for a moment, for example while many tools start at once, is tried again
+  twice before it's shown as not working. After that, Ringkeeper Connect keeps trying every
+  half minute, so the message clears by itself once the network is back.
+
 ## 0.2.23
 
 - **A simpler icon.** The keys are gone: the icon is now the ring with the cloud and plug
