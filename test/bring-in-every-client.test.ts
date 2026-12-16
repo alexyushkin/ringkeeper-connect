@@ -27,9 +27,10 @@ function fakeHomeSetup() {
   cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
   const home = join(dir, "home");
   execFileSync(process.execPath, [resolve("spike/make-fake-home.mjs"), home], { stdio: "ignore" });
-  // The made-up home is laid out like Windows; on a Mac, Claude Desktop keeps its settings under
-  // Library/Application Support instead (the other apps' files are the same on both).
-  if (process.platform === "darwin") {
+  // The made-up home is laid out like Windows; off Windows, Claude Desktop's settings are looked for under
+  // Library/Application Support (the Mac's place; CI's Ubuntu runner uses the same), the other apps' files
+  // are the same everywhere.
+  if (process.platform !== "win32") {
     fs.cpSync(join(home, "AppData", "Roaming", "Claude"), join(home, "Library", "Application Support", "Claude"), { recursive: true });
   }
   const before = process.env.RINGKEEPER_FAKE_HOME;
@@ -87,7 +88,7 @@ describe("the setup bringing a helper in for every client", () => {
     // The n8n key came along, kept with the client; the helper had none.
     expect(acme.connections[0]!.missingKeys).toEqual([]);
     // Claude Desktop now reaches both through Ringkeeper Connect, and keeps its other settings.
-    const desktopDir = process.platform === "darwin" ? join(home, "Library", "Application Support", "Claude") : join(home, "AppData", "Roaming", "Claude");
+    const desktopDir = process.platform !== "win32" ? join(home, "Library", "Application Support", "Claude") : join(home, "AppData", "Roaming", "Claude");
     const desktop = JSON.parse(fs.readFileSync(join(desktopDir, "claude_desktop_config.json"), "utf8"));
     expect(Object.keys(desktop.mcpServers)).toEqual(["ringkeeper-connect"]);
     expect(desktop.preferences).toEqual({ sidebarMode: "chat", menuBarEnabled: false });
