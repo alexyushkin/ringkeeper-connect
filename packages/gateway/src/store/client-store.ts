@@ -330,8 +330,23 @@ function fieldsOf(c: StoredConnection): Record<string, StoredValue> {
   return c.kind === "local" ? c.env : c.headers;
 }
 
+/** A byte-for-byte copy of a file next to it, named for why it was taken: clients.json → clients.<label>-<date>-<time>.json. */
+export function backupFile(path: string, label: string, now = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
+  const dot = path.lastIndexOf(".");
+  const slash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  const [stem, ext] = dot > slash ? [path.slice(0, dot), path.slice(dot)] : [path, ""];
+  let dest = `${stem}.${label}-${stamp}${ext}`;
+  for (let i = 2; fs.existsSync(dest); i++) dest = `${stem}.${label}-${stamp}-${i}${ext}`;
+  fs.copyFileSync(path, dest, fs.constants.COPYFILE_EXCL);
+  return dest;
+}
+
 export class ClientStore {
   private data: StoreFile;
+  /** Where the clients file was copied before this start changed it (giving board ids), if it did. */
+  backup: string | undefined;
   private listeners = new Set<() => void>();
 
   constructor(
@@ -347,8 +362,12 @@ export class ClientStore {
         );
       }
       this.data = { ...file, settings: { ...DEFAULT_SETTINGS, ...(file.settings ?? {}) } };
-      // Clients and connections from before board ids get theirs now, once, and keep them.
-      if (this.ensureUids()) writeJsonAtomic(this.path, this.data);
+      // Clients and connections from before board ids get theirs now, once, and keep them. The file as it was is
+      // kept next to it first (clients.before-board-ids-<date>-<time>.json), the way the board keeps its own.
+      if (this.ensureUids()) {
+        this.backup = backupFile(path, "before-board-ids");
+        writeJsonAtomic(this.path, this.data);
+      }
     } else {
       this.data = { version: 1, activeClientId: null, clients: [], settings: { ...DEFAULT_SETTINGS } };
     }

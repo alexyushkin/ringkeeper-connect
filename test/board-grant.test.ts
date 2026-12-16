@@ -346,10 +346,19 @@ describe("board ids, environments and the board's settings in the client store",
       join(dir, "clients.json"),
       JSON.stringify({ version: 1, activeClientId: "acme", clients: [{ id: "acme", name: "Acme", connections: [{ kind: "remote", id: "orders", name: "Orders", url: "https://o.example.com/mcp", headers: {} }] }], settings: {} }),
     );
-    const one = open(dir).toGatewayConfig().clients[0]!;
-    const two = open(dir).toGatewayConfig().clients[0]!;
+    const before = fs.readFileSync(join(dir, "clients.json"));
+    const first = open(dir);
+    const one = first.toGatewayConfig().clients[0]!;
+    // The file as it was is kept next to it, byte for byte, before the ids are added.
+    expect(first.backup).toMatch(/clients\.before-board-ids-\d{8}-\d{6}\.json$/);
+    expect(fs.readFileSync(first.backup!)).toEqual(before);
+    const second = open(dir);
+    const two = second.toGatewayConfig().clients[0]!;
     expect(one.uid).toMatch(/^cl_/);
     expect([two.uid, two.connections[0]!.uid]).toEqual([one.uid, one.connections[0]!.uid]);
+    // Only once: the second start changes nothing and keeps no second copy.
+    expect(second.backup).toBeUndefined();
+    expect(fs.readdirSync(dir).filter((f) => f.includes("before-board-ids"))).toHaveLength(1);
   });
 
   it("keeps a connection's environment, and the board's key encrypted, never in the clients file", () => {
