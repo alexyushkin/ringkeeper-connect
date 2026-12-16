@@ -12,5 +12,6 @@ export * from "./oauth.js";
 export * from "./runtimes.js";
 export * from "./app-only.js";
 export * from "./guard.js";
+export * from "./board.js";
 export { temporaryHost } from "./upstream.js";
 export type { ApprovalRequest, UpstreamEnv } from "./upstream.js";

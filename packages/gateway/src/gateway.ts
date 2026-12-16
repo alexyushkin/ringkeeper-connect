@@ -26,7 +26,8 @@ import {
 import { Upstream, type UpstreamEnv, type UpstreamStatus } from "./upstream.js";
 import { originalArguments, safeInputSchema } from "./schema-names.js";
 import { nullLogger, type Logger } from "./log.js";
-import { DEFAULT_GUARD, actionKind, offersAction, type ActionKind, type Activity } from "./guard.js";
+import { DEFAULT_GUARD, actionKind, knownRead, offersAction, type ActionKind, type Activity } from "./guard.js";
+import { BOARD_CHECK_MS, askBoard, reportToBoard } from "./board.js";
 import { chooseClient, resultLabel } from "./which-client.js";
 import {
   META_CALL_TOOL,
@@ -92,6 +93,8 @@ export interface GatewayTimings {
   startWaitLongMs: number;
   /** Most programs on this computer for clients other than the active one (MAX_OTHER_PROGRAMS). */
   maxOtherPrograms: number;
+  /** How long the user's Ringkeeper Board may take to answer a check before the call is blocked. */
+  boardCheckMs: number;
 }
 
 const DEFAULT_TIMINGS: GatewayTimings = {
@@ -101,6 +104,7 @@ const DEFAULT_TIMINGS: GatewayTimings = {
   startWaitMs: 50_000,
   startWaitLongMs: 180_000,
   maxOtherPrograms: 12,
+  boardCheckMs: BOARD_CHECK_MS,
 };
 
 /** AI apps (clientInfo.name) known to wait minutes for a tool call, not about a minute. */
@@ -564,7 +568,15 @@ export class Gateway {
       if (name === META_SEARCH_TOOLS) return await this.searchTools(typeof args.query === "string" ? args.query : "", args.client, from);
       if (name === META_CALL_TOOL) {
         const toolArgs = (args.arguments && typeof args.arguments === "object" ? args.arguments : {}) as Record<string, unknown>;
-        return await this.callProxied(typeof args.tool === "string" ? args.tool : "", toolArgs, { required: false, value: args.client, resolve: true }, from);
+        // The chat's own words for the user's board: shown and linked there, never matched.
+        const words = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+        const scope = words(args.approval_scope, 20).toLowerCase().replace(/[\s-]+/g, "_");
+        const forBoard = {
+          purpose: words(args.purpose, 1_000),
+          debateId: words(args.board_session, 100),
+          ...(scope === "once" || scope === "until_revoked" ? { scope: scope as "once" | "until_revoked" } : {}),
+        };
+        return await this.callProxied(typeof args.tool === "string" ? args.tool : "", toolArgs, { required: false, value: args.client, resolve: true }, from, forBoard);
       }
       const forwarded = { ...args };
       const claimed = forwarded[CLIENT_ARG];
@@ -634,6 +646,7 @@ export class Gateway {
     args: Record<string, unknown>,
     claim: { required: boolean; value: unknown; resolve: boolean },
     from?: Session,
+    forBoard: { purpose?: string; debateId?: string; scope?: "once" | "until_revoked" } = {},
   ): Promise<CallToolResult> {
     const sepAt = rawName.indexOf(TOOL_PREFIX_SEPARATOR);
     const claimed = typeof claim.value === "string" ? claim.value.trim() : "";
@@ -705,8 +718,9 @@ export class Gateway {
     const shared = upstream.owner.id === EVERY_CLIENT_ID;
     // A tool for every client runs for the client the call is for, so it's listed, and asked about, under that client.
     const connLabel = shared ? `${upstream.conn.name} (for every client)` : upstream.conn.name;
+    let checkId: string | undefined;
     const note = (outcome: Activity["outcome"]): void =>
-      this.noteActivity({ clientId: client.id, connectionId: upstream.conn.id, connectionName: connLabel, tool: toolName, kind, from, outcome, notActive });
+      this.noteActivity({ clientId: client.id, connectionId: upstream.conn.id, connectionName: connLabel, tool: toolName, kind, from, outcome, notActive, ...(checkId ? { checkId } : {}) });
 
     const schema = tool.inputSchema;
     const original = schema ? (originalArguments(args, safeInputSchema(schema).map) as Record<string, unknown>) : args;
@@ -720,6 +734,45 @@ export class Gateway {
         `${client.name} is set to "Look only" in Ringkeeper Connect, so ${name} wasn't run and nothing was changed. Tell the user: they can change this on ${client.name}'s page in Ringkeeper Connect.`,
       );
     }
+    // "Only what I approve on my board": anything not known to only read runs only on the board's clear yes.
+    // This replaces asking before a delete, so nothing is asked about twice. Every failure blocks the call.
+    const board = guard === "board_grant" && !knownRead(tool) ? this.config.board : undefined;
+    if (guard === "board_grant" && !knownRead(tool)) {
+      const blocked = (outcome: "not_approved" | "board_unreachable", message: string): CallToolResult => {
+        this.log({ ev: outcome === "not_approved" ? "refused_not_approved" : "refused_board_unreachable", tool: name, client: client.id, kind, ...(checkId ? { checkId } : {}) });
+        note(outcome);
+        // Data for the chat, not an error to retry.
+        return labelResult(text(message), client, connLabel, notActive, active);
+      };
+      if (!board) {
+        return blocked(
+          "board_unreachable",
+          `${client.name} is set to "Only what I approve on my Ringkeeper Board" in Ringkeeper Connect, but no board is set up there, so ${name} wasn't run and nothing was changed. ` +
+            "Tell the user: they can add their board's address and check key in Ringkeeper Connect's settings. Don't try another way to make the change.",
+        );
+      }
+      const conn = upstream.conn;
+      if (!client.uid || !conn.uid) {
+        return blocked("board_unreachable", `Ringkeeper Connect has no board id for ${client.name}'s ${conn.name} yet, so ${name} wasn't run. Tell the user to restart Ringkeeper Connect.`);
+      }
+      const answer = await askBoard(
+        board,
+        {
+          client: { id: client.uid, name: client.name },
+          connection: { id: conn.uid, name: conn.name, ...(conn.environment ? { env: conn.environment } : {}) },
+          action: toolName,
+          args: original,
+          ...forBoard,
+        },
+        { timeoutMs: this.timings.boardCheckMs },
+      );
+      if (!answer.allowed) {
+        if (answer.reachable) checkId = answer.checkId;
+        return blocked(answer.reachable ? "not_approved" : "board_unreachable", answer.message);
+      }
+      checkId = answer.checkId;
+    }
+
     // A built-in tool that asks the person itself, in plainer words (Social's delete_post),
     // isn't asked about twice. Only Ringkeeper Connect's own tools are trusted to say so.
     const asksItself =
@@ -740,15 +793,24 @@ export class Gateway {
       }
     }
 
-    this.log({ ev: "call_proxied", tool: name, client: client.id, kind, notActive });
+    this.log({ ev: "call_proxied", tool: name, client: client.id, kind, notActive, ...(checkId ? { checkId } : {}) });
+    // The board hears how an allowed call ended, without the call waiting for that.
+    const report = (ran: "ok" | "failed", why = ""): void => {
+      if (board && checkId) {
+        const id = checkId;
+        reportToBoard(board, id, ran, why, { onDone: (ok) => (ok ? undefined : this.log({ ev: "board_report_failed", checkId: id })) });
+      }
+    };
     let result: CallToolResult;
     try {
       result = await upstream.callTool(toolName, original);
     } catch (err) {
       note("failed");
+      report("failed", err instanceof Error ? err.message : String(err));
       throw err;
     }
     note(result.isError ? "failed" : "ran");
+    report(result.isError ? "failed" : "ok", result.isError ? firstText(result) : "");
     return labelResult(result, client, shared ? `${upstream.conn.name}, for every client` : upstream.conn.name, notActive, active);
   }
 
@@ -1015,6 +1077,11 @@ function labelResult(result: CallToolResult, client: ClientConfig, connName: str
 function shorten(s: string, max: number): string {
   const one = s.replace(/\s+/g, " ").trim();
   return one.length > max ? `${one.slice(0, max - 1)}…` : one;
+}
+
+function firstText(r: CallToolResult): string {
+  const t = (r.content ?? []).find((c) => c.type === "text") as { text?: string } | undefined;
+  return t?.text ?? "The service reported an error.";
 }
 
 function text(t: string): CallToolResult {

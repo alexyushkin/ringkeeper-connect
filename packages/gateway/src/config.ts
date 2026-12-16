@@ -1,4 +1,5 @@
 import type { ActionChoice, ClientGuard } from "./guard.js";
+import type { BoardLink, ConnectionEnv } from "./board.js";
 // What the gateway runs on: every client and connection with secrets already
 // filled in. Built in memory from the ClientStore; never written to disk.
 
@@ -19,6 +20,10 @@ interface ConnectionBase {
   actions?: ActionChoice;
   /** Turned off by the user: kept with its keys, but not started and not offered. */
   off?: boolean;
+  /** Random, made once when it was added and never reused: what the user's Ringkeeper Board matches approvals on. */
+  uid?: string;
+  /** Production, staging or dev, as the user set it. Left out means production. Sent to the board, never taken from a chat. */
+  environment?: ConnectionEnv;
 }
 
 /** A program on this computer, talked to over stdin/stdout. */
@@ -53,6 +58,8 @@ export type ConnectionConfig = LocalConnectionConfig | RemoteConnectionConfig;
 
 export interface ClientConfig {
   id: string;
+  /** Random, made once when it was added and never reused (the id above comes from the name). */
+  uid?: string;
   name: string;
   connections: ConnectionConfig[];
   /** How much the AI may do for this client (see guard.ts). Unset means the default: ask before deleting. */
@@ -81,6 +88,8 @@ export interface GatewayConfig {
   everyClient?: ConnectionConfig[];
   /** Names of archived clients: not offered, but named in a plain refusal when a call asks for one. */
   archivedClients?: string[];
+  /** The user's Ringkeeper Board, for clients set to "Only what I approve on my board". */
+  board?: BoardLink;
   options: GatewayOptionsConfig;
 }
 

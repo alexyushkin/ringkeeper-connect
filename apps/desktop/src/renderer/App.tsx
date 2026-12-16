@@ -237,6 +237,9 @@ export function App() {
         <button className="link small left own-apps-link" onClick={() => setDialog({ kind: "own-apps" })}>
           Your own apps
         </button>
+        <button className="link small left own-apps-link" onClick={() => setDialog({ kind: "board" })}>
+          Ringkeeper Board
+        </button>
         <button className="link small left own-apps-link" onClick={() => setDialog({ kind: "move-computer" })}>
           Move to another computer
         </button>
@@ -333,6 +336,8 @@ export function App() {
             onMoveToEvery={(conn) => setDialog({ kind: "move-every", client: selected, conn })}
             onMoveToClient={(conn) => setDialog({ kind: "move-client", conn })}
             onSupport={(conn) => setDialog({ kind: "support", client: selected, conn })}
+            boardSet={!!state.settings.board?.url}
+            onBoard={() => setDialog({ kind: "board" })}
           />
         )}
       </main>
@@ -466,6 +471,9 @@ function ClientPanel(props: {
   /** Tools picked in the wizard that still need a sign-in or key. */
   pendingTools: string[];
   onAddTool: (toolId: string) => void;
+  /** A Ringkeeper Board is set up (for "Only what I approve on my board"). */
+  boardSet: boolean;
+  onBoard: () => void;
   run: Run;
 }) {
   const { client } = props;
@@ -609,6 +617,7 @@ function ClientPanel(props: {
                     {conn.kind === "remote" ? conn.url : builtIn ? "Built into Ringkeeper Connect" : "Program on this computer"}
                   </div>
                   {chosen && <div className="connection-note">{chosen}</div>}
+                  {conn.environment && <div className="connection-note">{conn.environment === "dev" ? "Dev (development)" : "Staging"}: your Ringkeeper Board is told this.</div>}
                   {problem && status.tone !== "ok" && <div className={`problem ${status.tone}`}>{problem}</div>}
                   {expiring && <div className="problem warn">{expiring}</div>}
                   {ending && !conn.off && <div className="problem warn">{ending}</div>}
@@ -647,6 +656,11 @@ function ClientPanel(props: {
                     items={[
                       { label: "Choose actions…", onClick: () => props.onChooseActions(conn), hidden: !!conn.off },
                       { label: "Turn off", onClick: () => void props.run(api.setConnectionOff(client.id, conn.id, true)), hidden: !!conn.off },
+                      ...(["production", "staging", "dev"] as const).map((env) => ({
+                        label: `Mark as ${env === "production" ? "production" : env === "staging" ? "staging" : "dev (development)"}`,
+                        onClick: () => void props.run(api.setConnectionEnvironment(client.id, conn.id, env)),
+                        hidden: isEvery || (conn.environment ?? "production") === env,
+                      })),
                       { label: "Copy to…", onClick: () => props.onCopyConnection(conn), hidden: isEvery || props.clients.length < 2 },
                       { label: "Use for every client…", onClick: () => props.onMoveToEvery(conn), hidden: isEvery },
                       { label: "Move to one client…", onClick: () => props.onMoveToClient(conn), hidden: !isEvery || props.clients.length === 0 },
@@ -660,7 +674,7 @@ function ClientPanel(props: {
           })}
         </ul>
       )}
-      {!isEvery && <ClientSafety client={client} activityCount={props.activityCount} run={props.run} />}
+      {!isEvery && <ClientSafety client={client} activityCount={props.activityCount} run={props.run} boardSet={props.boardSet} onBoard={props.onBoard} />}
     </section>
   );
 }
@@ -689,7 +703,8 @@ type DialogState =
   | { kind: "move-every"; client: ClientView; conn: ConnectionView }
   | { kind: "move-client"; conn: ConnectionView }
   | { kind: "support"; client: ClientView; conn: ConnectionView }
-  | { kind: "own-apps" };
+  | { kind: "own-apps" }
+  | { kind: "board" };
 
 function Dialogs(props: {
   dialog: DialogState;
@@ -703,6 +718,8 @@ function Dialogs(props: {
 }) {
   const { dialog, close, run } = props;
   switch (dialog.kind) {
+    case "board":
+      return <BoardDialog onClose={close} run={run} />;
     case "own-apps":
       return (
         <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
@@ -922,6 +939,56 @@ function NameDialog(props: {
           </button>
           <button type="submit" className="primary" disabled={!name.trim()}>
             {props.confirm}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/** The user's own Ringkeeper Board: where Ringkeeper Connect asks before a write, for clients set to "Only what I approve on my board". */
+function BoardDialog(props: { onClose: () => void; run: Run }) {
+  const [url, setUrl] = useState("");
+  const [key, setKey] = useState("");
+  const [saved, setSaved] = useState<{ url: string; keySet: boolean } | null | undefined>(undefined);
+  useEffect(() => {
+    void api.boardSettings().then((r) => {
+      const v = r.ok ? r.value : null;
+      setSaved(v);
+      if (v) setUrl(v.url);
+    });
+  }, []);
+  return (
+    <Modal title="Ringkeeper Board" onClose={props.onClose}>
+      <p className="muted small">
+        For clients set to "Only what I approve on my Ringkeeper Board": before anything that isn't just looking, Ringkeeper Connect asks your board whether you approved it there, and runs
+        it only if you did. Your board's Approvals page makes the check key.
+      </p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void props.run(api.setBoard(url, key)).then((done) => done && props.onClose());
+        }}
+      >
+        <label className="field">
+          <span>Your board's address</span>
+          <input autoFocus value={url} placeholder="https://my-board.example.workers.dev" onChange={(e) => setUrl(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Check key{saved?.keySet ? " (one is saved; paste a new one only to replace it)" : ""}</span>
+          <input type="password" value={key} autoComplete="off" placeholder="rkb_…" onChange={(e) => setKey(e.target.value)} />
+        </label>
+        <div className="modal-actions">
+          {saved && (
+            <button type="button" className="danger" onClick={() => void props.run(api.removeBoard()).then((done) => done && props.onClose())}>
+              Remove board
+            </button>
+          )}
+          <button type="button" onClick={props.onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={!url.trim() || (!key.trim() && !saved?.keySet)}>
+            Save
           </button>
         </div>
       </form>

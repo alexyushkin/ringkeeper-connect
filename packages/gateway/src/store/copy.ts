@@ -4,6 +4,7 @@
 // useless without it. The keys are only ever in the clear in memory, never on disk.
 import { randomBytes, scrypt as scryptCb, createCipheriv, createDecipheriv, type ScryptOptions } from "node:crypto";
 import { isActionChoice, isClientGuard, type ActionChoice, type ClientGuard } from "../guard.js";
+import { isConnectionEnv, type ConnectionEnv } from "../board.js";
 
 /** A plain setting, or a key: its value, or null when none was saved. */
 export type CopyField = { value: string } | { secret: string | null };
@@ -18,6 +19,8 @@ interface CopyConnectionBase {
   actions?: ActionChoice;
   off?: true;
   copiedFrom?: string;
+  /** Staging or dev, when the user said so. (Board ids aren't copied: the new computer makes its own.) */
+  environment?: ConnectionEnv;
   /** The saved sign-in, as kept on the old computer. */
   signIn?: string;
 }
@@ -173,6 +176,7 @@ function isConnection(v: unknown): v is CopyConnection {
   if (!optStr(c.oauthApp) || !optStr(c.scope) || !optStr(c.copiedFrom) || !(c.signIn === undefined || str(c.signIn, 200_000))) return false;
   if (c.actions !== undefined && !isActionChoice(c.actions)) return false;
   if (c.off !== undefined && c.off !== true) return false;
+  if (c.environment !== undefined && !isConnectionEnv(c.environment)) return false;
   if (c.kind === "local") return str(c.command, 2000) && Array.isArray(c.args) && c.args.every((a) => str(a, 10_000));
   if (c.kind === "remote") return str(c.url, 4000) && (c.transport === undefined || c.transport === "sse");
   return false;

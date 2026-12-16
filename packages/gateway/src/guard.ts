@@ -4,13 +4,15 @@
 // so Ringkeeper Connect doesn't ask about ordinary changes. It adds two things
 // those modes can't know about, because they aren't per client:
 //   - "ask_delete": ask the person before something is deleted for this client;
-//   - "look_only":  this client's tools may only read.
+//   - "look_only":  this client's tools may only read;
+//   - "board_grant": every call that isn't known to only read runs only if the user approved it on their
+//     own Ringkeeper Board (see board.ts). Off unless the user picks it.
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 
 /** Per client. "free" leaves everything to the AI app's own permission mode. */
-export type ClientGuard = "free" | "ask_delete" | "look_only";
+export type ClientGuard = "free" | "ask_delete" | "look_only" | "board_grant";
 
-export const CLIENT_GUARDS: readonly ClientGuard[] = ["free", "ask_delete", "look_only"];
+export const CLIENT_GUARDS: readonly ClientGuard[] = ["free", "ask_delete", "look_only", "board_grant"];
 
 /** Deleting is the one thing that can't be put right afterwards, so asking about it is the default. */
 export const DEFAULT_GUARD: ClientGuard = "ask_delete";
@@ -71,6 +73,23 @@ export function actionKind(tool: Pick<Tool, "name" | "annotations">): ActionKind
 const NOUN_TOO = new Set(["call", "test", "label", "link", "book", "mark", "charge", "end", "open", "close", "deploy", "store", "share", "use", "switch", "boost", "post"]);
 
 /**
+ * Whether a tool is known to only read, for "Only what I approve on my board": stricter than actionKind.
+ * Unknown means a write. A tool only reads when its own server says so and its name has no changing
+ * or deleting word, or, with nothing said, when its name starts with a looking word and has no
+ * changing or deleting word anywhere. A server that says it changes something is always believed.
+ */
+export function knownRead(tool: Pick<Tool, "name" | "annotations">): boolean {
+  const says = tool.annotations?.readOnlyHint;
+  if (says === false) return false;
+  const words = nameWords(tool.name);
+  if (words.some((w) => DELETE_WORDS.has(w))) return false;
+  if (words.some((w) => CHANGE_WORDS.has(w) && !NOUN_TOO.has(w))) return false;
+  if (says === true) return true;
+  const first = words.find((w) => READ_WORDS.has(w) || CHANGE_WORDS.has(w));
+  return !!first && READ_WORDS.has(first);
+}
+
+/**
  * Which of a tool's actions the AI apps get. Left out: all of them. "read": only the ones that
  * only read. A list: only those, by the action's own name. Some tools bring hundreds of actions;
  * fewer make the AI quicker and better at picking.
@@ -106,8 +125,12 @@ export interface Activity {
    * wrong_client: the AI named a different client than the active one, so nothing ran (before AI apps could
    * use a client without switching; kept for older entries).
    * switch_first: the AI named a client that must be switched to first, so nothing ran.
+   * not_approved: the user's Ringkeeper Board had no approval for it, so nothing ran.
+   * board_unreachable: the board couldn't be asked (or no board is set up), so nothing ran.
    */
-  outcome: "ran" | "failed" | "not_allowed" | "look_only" | "wrong_client" | "switch_first";
+  outcome: "ran" | "failed" | "not_allowed" | "look_only" | "wrong_client" | "switch_first" | "not_approved" | "board_unreachable";
+  /** The board's id for the check that allowed or blocked it ("Only what I approve on my board"). */
+  checkId?: string;
   /** It was for a client that wasn't the active one at the time (named on the call). */
   notActive?: true;
 }
