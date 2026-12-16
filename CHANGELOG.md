@@ -4,7 +4,7 @@ What's new in each version of Ringkeeper Connect, in plain words. A release's pa
 shows its section under "What's new". Versions before 0.2.0-beta.16 are described on their
 [release pages](https://github.com/alexyushkin/ringkeeper-connect/releases).
 
-## Next
+## 0.2.25
 
 - **Only what you approve on your Ringkeeper Board.** A fourth choice for what the AI may do
   for a client: anything that isn't just looking runs only after you approve it on your own
