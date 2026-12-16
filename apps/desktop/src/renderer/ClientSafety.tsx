@@ -23,6 +23,12 @@ export const GUARD_CHOICES: Array<{ id: ClientGuard; label: string; detail: stri
     label: "Look only",
     detail: "The AI can read, but can't change, send or delete anything for this client.",
   },
+  {
+    id: "board_grant",
+    label: "Only what I approve on my Ringkeeper Board",
+    detail:
+      "Anything that isn't just looking runs only after you approve it on your own Ringkeeper Board, for that connection and its environment. Nothing a chat says counts as your approval. If the board can't be reached, nothing runs.",
+  },
 ];
 
 /** What happened, in a few words. */
@@ -32,6 +38,8 @@ export function activityWords(a: Pick<Activity, "kind" | "outcome">): { text: st
   if (a.outcome === "not_allowed") return { text: "Not run: you didn't allow the deletion", tone: "bad" };
   if (a.outcome === "look_only") return { text: "Not run: this client is Look only", tone: "bad" };
   if (a.outcome === "switch_first") return { text: "Not run: switch to this client first", tone: "bad" };
+  if (a.outcome === "not_approved") return { text: "Not run: not approved on your board", tone: "bad" };
+  if (a.outcome === "board_unreachable") return { text: "Not run: your board couldn't be asked", tone: "bad" };
   return { text: "Not run: the AI named a different client", tone: "bad" };
 }
 
@@ -42,7 +50,7 @@ export function activityTime(at: number, now = Date.now()): string {
   return sameDay ? `Today ${time}` : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${time}`;
 }
 
-export function ClientSafety(props: { client: ClientView; activityCount: number; run: Run }) {
+export function ClientSafety(props: { client: ClientView; activityCount: number; run: Run; boardSet: boolean; onBoard: () => void }) {
   const { client } = props;
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Activity[] | null>(null);
@@ -77,6 +85,14 @@ export function ClientSafety(props: { client: ClientView; activityCount: number;
             <span>
               <strong>{g.label}</strong>
               <span className="muted small">{g.detail}</span>
+              {g.id === "board_grant" && client.guard === "board_grant" && !props.boardSet && (
+                <span className="problem warn small">
+                  No board is set up yet, so only looking works for {client.name}.{" "}
+                  <button type="button" className="link small" onClick={props.onBoard}>
+                    Set up your board
+                  </button>
+                </span>
+              )}
             </span>
           </label>
         ))}

@@ -64,6 +64,8 @@ function run(tool: string, args: Record<string, unknown>): string {
     case "crm/find_contacts":
       return JSON.stringify([{ id: `${slug}-c-1`, name: `${account} contact` }]);
     case "crm/update_contact":
+      // For "Only what I approve on my board": a call the board allowed that then fails.
+      if (args.id === "boom") throw new Error(`The CRM said contact boom is locked (key sk-abcdefghijklmnopqrstuvwx)`);
       return `updated ${String(args.id)} for ${account}`;
     case "crm/delete_contact":
       return `deleted ${String(args.id)} for ${account}`;

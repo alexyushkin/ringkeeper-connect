@@ -258,6 +258,6 @@ describe("the setting, saved with the client", () => {
     store.setClientGuard(acme.id, "look_only");
     expect(open().list()[0]!.guard).toBe("look_only");
     expect(open().toGatewayConfig().clients[0]!.guard).toBe("look_only");
-    expect(() => store.setClientGuard(acme.id, "anything" as ClientGuard)).toThrow(/three options/);
+    expect(() => store.setClientGuard(acme.id, "anything" as ClientGuard)).toThrow(/one of the options/);
   });
 });

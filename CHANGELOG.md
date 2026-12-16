@@ -4,6 +4,16 @@ What's new in each version of Ringkeeper Connect, in plain words. A release's pa
 shows its section under "What's new". Versions before 0.2.0-beta.16 are described on their
 [release pages](https://github.com/alexyushkin/ringkeeper-connect/releases).
 
+## Next
+
+- **Only what you approve on your Ringkeeper Board.** A fourth choice for what the AI may do
+  for a client: anything that isn't just looking runs only after you approve it on your own
+  Ringkeeper Board. Add your board's address and check key under Ringkeeper Board in the
+  sidebar. Approve one exact call, or an action on a connection until you revoke it; a chat
+  saying you approved never counts. If the board can't be reached, nothing runs.
+- **Mark a connection as staging or dev.** In a connection's More menu. Your board is told, so
+  an approval for staging never lets a production change through.
+
 ## 0.2.24
 
 - **Fewer "Couldn't reach" messages.** A tool on the web (Netlify, Notion and others) that

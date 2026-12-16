@@ -131,6 +131,21 @@ export function fixedModeTools(clientNames: string[]): Tool[] {
           client: { type: "string", description: "The client this call is for, by name. Leave out for the active client." },
           tool: { type: "string", description: `The tool's name exactly as ${META_SEARCH_TOOLS} returned it.` },
           arguments: { type: "object", description: "The tool's arguments.", additionalProperties: true },
+          purpose: {
+            type: "string",
+            description:
+              "What this call is for, in a few plain words. If the client only runs what the user approves on their Ringkeeper Board, it's shown to the user there. It never approves anything.",
+          },
+          board_session: {
+            type: "string",
+            description: "The Ringkeeper Board session id this work belongs to, if any. It only links an approval request to that session; it never approves anything.",
+          },
+          approval_scope: {
+            type: "string",
+            enum: ["once", "until_revoked"],
+            description:
+              "If the call needs the user's approval on their Ringkeeper Board: ask for this one call only (once, the default) or for this action on this connection until they revoke it. The user decides.",
+          },
         },
         required: ["tool"],
       },

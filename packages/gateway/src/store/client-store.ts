@@ -1,7 +1,9 @@
 // The user's clients and their connections. Saved to clients.json without
 // any secret values; secrets go to the SecretStore and are referenced by key.
 import fs from "node:fs";
+import { randomBytes } from "node:crypto";
 import { readJson, writeJsonAtomic } from "../runtime.js";
+import { boardUrlProblem, isConnectionEnv, type BoardLink, type ConnectionEnv } from "../board.js";
 import { EVERY_CLIENT_ID, type ConnectionConfig, type GatewayConfig } from "../config.js";
 import { DEFAULT_DYNAMIC_HOSTS } from "../meta-tools.js";
 import { DEFAULT_GUARD, isActionChoice, isClientGuard, type ActionChoice, type ClientGuard } from "../guard.js";
@@ -16,7 +18,11 @@ export type StoredValue = { value: string } | { secret: string };
 
 interface StoredBase {
   id: string;
+  /** Random, made once and never reused: what the user's Ringkeeper Board matches approvals on. */
+  uid?: string;
   name: string;
+  /** Staging or dev, when the user said so. Left out means production. */
+  environment?: ConnectionEnv;
   /** Which of its actions the AI apps get. Left out: all of them. */
   actions?: ActionChoice;
   /** Turned off: kept with its keys, not offered to the AI apps. */
@@ -53,6 +59,8 @@ export type StoredConnection = StoredLocalConnection | StoredRemoteConnection;
 
 export interface StoredClient {
   id: string;
+  /** Random, made once and never reused (the id above comes from the name, and comes back if a client of that name is added again). */
+  uid?: string;
   name: string;
   connections: StoredConnection[];
   /** How much the AI may do for this client. Left out means the default (ask before deleting). */
@@ -99,6 +107,16 @@ export interface Settings {
    * the sign-in. A Google app's secret is kept encrypted with the keys (ownAppSecretKey), not here.
    */
   ownApps?: OwnAppRecord[];
+  /** The user's own Ringkeeper Board, for clients set to "Only what I approve on my board". Its check key is kept encrypted (BOARD_KEY). */
+  board?: { url: string };
+}
+
+/** Where the board's check key is kept. "~" never appears in a client's id, so removing a client can't touch it. */
+export const BOARD_KEY = "~board/check-key";
+
+/** A new random id for the board to match on: "cl_…" for a client, "cn_…" for a connection. */
+export function newUid(kind: "cl" | "cn"): string {
+  return `${kind}_${randomBytes(8).toString("hex")}`;
 }
 
 export interface OwnAppRecord {
@@ -144,11 +162,12 @@ interface StoreFile {
 export const EVERY_CLIENT_NAME = "every client";
 
 /** The choice and switch a connection keeps through an edit. */
-function kept(c: StoredConnection): { actions?: ActionChoice; off?: true; copiedFrom?: string } {
+function kept(c: StoredConnection): { actions?: ActionChoice; off?: true; copiedFrom?: string; environment?: ConnectionEnv } {
   return {
     ...(c.actions ? { actions: Array.isArray(c.actions) ? [...c.actions] : c.actions } : {}),
     ...(c.off ? { off: true as const } : {}),
     ...(c.copiedFrom ? { copiedFrom: c.copiedFrom } : {}),
+    ...(isConnectionEnv(c.environment) ? { environment: c.environment } : {}),
   };
 }
 
@@ -210,6 +229,8 @@ export type ConnectionView =
       off?: boolean;
       copiedFrom?: string;
       signInEndsAt?: number;
+      /** Staging or dev, when the user said so. Left out means production. */
+      environment?: ConnectionEnv;
     }
   | {
       kind: "remote";
@@ -232,6 +253,8 @@ export type ConnectionView =
       copiedFrom?: string;
       /** When the saved sign-in has to be done again (ms), where the service said so and it lasts more than a day. */
       signInEndsAt?: number;
+      /** Staging or dev, when the user said so. Left out means production. */
+      environment?: ConnectionEnv;
     };
 
 export interface ClientView {
@@ -307,8 +330,23 @@ function fieldsOf(c: StoredConnection): Record<string, StoredValue> {
   return c.kind === "local" ? c.env : c.headers;
 }
 
+/** A byte-for-byte copy of a file next to it, named for why it was taken: clients.json → clients.<label>-<date>-<time>.json. */
+export function backupFile(path: string, label: string, now = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
+  const dot = path.lastIndexOf(".");
+  const slash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  const [stem, ext] = dot > slash ? [path.slice(0, dot), path.slice(dot)] : [path, ""];
+  let dest = `${stem}.${label}-${stamp}${ext}`;
+  for (let i = 2; fs.existsSync(dest); i++) dest = `${stem}.${label}-${stamp}-${i}${ext}`;
+  fs.copyFileSync(path, dest, fs.constants.COPYFILE_EXCL);
+  return dest;
+}
+
 export class ClientStore {
   private data: StoreFile;
+  /** Where the clients file was copied before this start changed it (giving board ids), if it did. */
+  backup: string | undefined;
   private listeners = new Set<() => void>();
 
   constructor(
@@ -324,9 +362,36 @@ export class ClientStore {
         );
       }
       this.data = { ...file, settings: { ...DEFAULT_SETTINGS, ...(file.settings ?? {}) } };
+      // Clients and connections from before board ids get theirs now, once, and keep them. The file as it was is
+      // kept next to it first (clients.before-board-ids-<date>-<time>.json), the way the board keeps its own.
+      if (this.ensureUids()) {
+        this.backup = backupFile(path, "before-board-ids");
+        writeJsonAtomic(this.path, this.data);
+      }
     } else {
       this.data = { version: 1, activeClientId: null, clients: [], settings: { ...DEFAULT_SETTINGS } };
     }
+  }
+
+  /** Gives every client and connection without a board id a new one. Whether anything changed. */
+  private ensureUids(): boolean {
+    let changed = false;
+    const seen = new Set<string>();
+    for (const owner of this.owners()) {
+      if (owner.id !== EVERY_CLIENT_ID && (!owner.uid || seen.has(owner.uid))) {
+        owner.uid = newUid("cl");
+        changed = true;
+      }
+      if (owner.uid) seen.add(owner.uid);
+      for (const conn of owner.connections) {
+        if (!conn.uid || seen.has(conn.uid)) {
+          conn.uid = newUid("cn");
+          changed = true;
+        }
+        seen.add(conn.uid);
+      }
+    }
+    return changed;
   }
 
   onChange(listener: () => void): () => void {
@@ -335,6 +400,7 @@ export class ClientStore {
   }
 
   private commit(): void {
+    this.ensureUids();
     writeJsonAtomic(this.path, this.data);
     for (const l of this.listeners) l();
   }
@@ -448,6 +514,7 @@ export class ClientStore {
       options: { requireClientArg: this.data.settings.requireClientArg, dynamicHosts: [...this.data.settings.dynamicHosts] },
       clients: this.data.clients.filter((c) => !c.archived).map((c) => ({
         id: c.id,
+        ...(c.uid ? { uid: c.uid } : {}),
         name: c.name,
         guard: isClientGuard(c.guard) ? c.guard : DEFAULT_GUARD,
         ...(c.switchFirst ? { switchFirst: true } : {}),
@@ -455,7 +522,56 @@ export class ClientStore {
       })),
       archivedClients: this.data.clients.filter((c) => c.archived).map((c) => c.name),
       ...(every.length ? { everyClient: every.map((conn) => this.gatewayConnection(EVERY_CLIENT_ID, conn)) } : {}),
+      ...(this.boardLink() ? { board: this.boardLink()! } : {}),
     };
+  }
+
+  private boardLink(): BoardLink | undefined {
+    const url = this.data.settings.board?.url;
+    const key = url ? this.secrets.get(BOARD_KEY) : undefined;
+    return url && key ? { url, key } : undefined;
+  }
+
+  // ---------- the user's Ringkeeper Board ----------
+
+  /** The board's address and whether a check key is saved (never the key). */
+  boardSettings(): { url: string; keySet: boolean } | null {
+    const url = this.data.settings.board?.url;
+    return url ? { url, keySet: this.secrets.has(BOARD_KEY) } : null;
+  }
+
+  /** Saves the board's address and, when given, a new check key (left out: keep the saved one). */
+  setBoard(url: string, key?: string): void {
+    const clean = url.trim().replace(/\/+$/, "");
+    const problem = boardUrlProblem(clean);
+    if (problem) throw new StoreError(problem);
+    const k = key?.trim();
+    if (k !== undefined && k !== "") {
+      if (!/^rkb_[0-9a-f]{48}$/.test(k)) throw new StoreError("That isn't a board check key. Make one on your board's Approvals page and copy all of it (it starts with rkb_).");
+      this.secrets.set(BOARD_KEY, k);
+    } else if (!this.secrets.has(BOARD_KEY)) {
+      throw new StoreError("Paste the check key from your board's Approvals page too.");
+    }
+    this.data.settings.board = { url: clean };
+    this.commit();
+  }
+
+  /** Forgets the board. Clients set to "Only what I approve on my board" then run nothing but reads. */
+  removeBoard(): void {
+    delete this.data.settings.board;
+    this.secrets.delete(BOARD_KEY);
+    this.commit();
+  }
+
+  /** A connection's environment, as the user knows it. Production (or null) clears it. */
+  setConnectionEnvironment(clientId: string, connId: string, environment: ConnectionEnv | null): void {
+    const conn = this.connection(this.client(clientId), connId);
+    if (environment !== null && !isConnectionEnv(environment)) throw new StoreError("Choose production, staging or dev.");
+    const next = environment === "production" ? null : environment;
+    if ((conn.environment ?? null) === next) return;
+    if (next) conn.environment = next;
+    else delete conn.environment;
+    this.commit();
   }
 
   private gatewayConnection(ownerId: string, conn: StoredConnection): ConnectionConfig {
@@ -470,7 +586,14 @@ export class ClientStore {
       }
     }
     const { copiedFrom, ...chosen } = kept(conn);
-    const base = { id: conn.id, name: conn.name, ...(missing.length ? { missingKeys: missing } : {}), ...chosen, ...(copiedFrom ? { off: true } : {}) };
+    const base = {
+      id: conn.id,
+      ...(conn.uid ? { uid: conn.uid } : {}),
+      name: conn.name,
+      ...(missing.length ? { missingKeys: missing } : {}),
+      ...chosen,
+      ...(copiedFrom ? { off: true } : {}),
+    };
     const oauth =
       conn.auth === "oauth"
         ? {
@@ -531,7 +654,7 @@ export class ClientStore {
         taken.add(connId);
         const fields: Record<string, StoredValue> = {};
         for (const [n, v] of Object.entries(fieldsOf(src))) fields[n] = "value" in v ? { value: v.value } : { secret: this.secretKey(id, connId, n) };
-        const { copiedFrom: _was, ...rest } = src;
+        const { copiedFrom: _was, uid: _uid, ...rest } = src;
         const copy: StoredConnection = src.kind === "local" ? { ...(rest as StoredLocalConnection), id: connId, args: [...src.args], env: fields } : { ...(rest as StoredRemoteConnection), id: connId, headers: fields };
         if (Array.isArray(src.actions)) copy.actions = [...src.actions];
         copy.copiedFrom = like.name;
@@ -557,7 +680,7 @@ export class ClientStore {
   /** How much the AI may do for this client: work freely, ask before deleting, or look only. */
   setClientGuard(id: string, guard: ClientGuard): void {
     const c = this.realClient(id);
-    if (!isClientGuard(guard)) throw new StoreError("Choose one of the three options.");
+    if (!isClientGuard(guard)) throw new StoreError("Choose one of the options.");
     if ((c.guard ?? DEFAULT_GUARD) === guard) return;
     c.guard = guard;
     this.commit();
@@ -747,8 +870,8 @@ export class ClientStore {
     ) {
       this.secrets.delete(oauthKey(clientId, connId));
     }
-    // What the AI gets from it, and whether it's on, stay as they were.
-    client.connections[idx] = { ...conn, ...kept(prev) };
+    // What the AI gets from it, whether it's on, its environment and its board id stay as they were.
+    client.connections[idx] = { ...conn, ...kept(prev), ...(prev.uid ? { uid: prev.uid } : {}) };
     this.commit();
     return this.viewConnection(client.connections[idx]!);
   }
@@ -982,6 +1105,7 @@ export class ClientStore {
         ...(c.actions ? { actions: Array.isArray(c.actions) ? [...c.actions] : c.actions } : {}),
         ...(c.off ? { off: true as const } : {}),
         ...(c.copiedFrom ? { copiedFrom: c.copiedFrom } : {}),
+        ...(isConnectionEnv(c.environment) ? { environment: c.environment } : {}),
       };
       return c.kind === "local"
         ? { ...base, kind: "local", command: c.command, args: [...c.args], env: fields }

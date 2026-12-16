@@ -276,7 +276,7 @@ export interface RingkeeperApi {
   importCopy(chosen: { clients: string[]; everyClient: boolean }): Promise<Result<CopyResult>>;
   /** Forget the picked copy. */
   cancelCopy(): Promise<Result>;
-  /** How much the AI may do for a client: work freely, ask before deleting, or look only. */
+  /** How much the AI may do for a client: work freely, ask before deleting, look only, or only what the user approves on their board. */
   setClientGuard(id: string, guard: ClientGuard): Promise<Result>;
   /** Whether AI apps may use the client by naming it, without switching to it. */
   setClientUseWithoutSwitching(id: string, allowed: boolean): Promise<Result>;
@@ -296,6 +296,14 @@ export interface RingkeeperApi {
   setConnectionActions(clientId: string, connectionId: string, choice: "all" | ActionChoice): Promise<Result<ConnectionView>>;
   /** Turn a tool off (kept with its keys) or on again. */
   setConnectionOff(clientId: string, connectionId: string, off: boolean): Promise<Result<ConnectionView>>;
+  /** Which environment a connection works on: production (the default), staging or dev. Sent to the user's Ringkeeper Board. */
+  setConnectionEnvironment(clientId: string, connectionId: string, environment: "production" | "staging" | "dev"): Promise<Result>;
+  /** The user's Ringkeeper Board: its address and whether a check key is saved (never the key). */
+  boardSettings(): Promise<Result<{ url: string; keySet: boolean } | null>>;
+  /** Save the board's address and, when given, a new check key (left empty: keep the saved one). */
+  setBoard(url: string, key: string): Promise<Result>;
+  /** Forget the board and its key. */
+  removeBoard(): Promise<Result>;
   updateSettings(patch: Partial<Settings>): Promise<Result>;
   scanApps(): Promise<Result<ImportScan>>;
   runSetup(request: SetupRequest): Promise<Result<SetupOutcome>>;

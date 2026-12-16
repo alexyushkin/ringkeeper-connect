@@ -1,5 +1,6 @@
-# Checks every push and pull request on Windows and macOS: types, tests,
-# and that the app still packages (unsigned, nothing published).
+# Checks every push and pull request on Windows, macOS and Ubuntu: types and tests,
+# and that the app still packages (unsigned, nothing published). Ubuntu runs the
+# tests only: there is no Linux app, so no pinned runtimes or package for it.
 name: CI
 
 on:
@@ -20,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15]
+        os: [windows-latest, macos-15, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,6 +32,7 @@ jobs:
         run: corepack enable
       - run: pnpm install --frozen-lockfile
       - name: Fetch the bundled Node and uv (checksum-verified)
+        if: runner.os != 'Linux'
         run: node scripts/fetch-runtimes.mjs
       - run: pnpm typecheck
       - run: pnpm test
