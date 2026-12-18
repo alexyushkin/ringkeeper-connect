@@ -41,7 +41,7 @@ Ringkeeper Connect updates itself.
 **What you do.**
 1. Make a Google app for AI tools. Under **Your own apps**, add a Google app whose client was created with **"Use this client for an AI-powered agent"** ticked, and turn on the services the steps list. It's free.
 2. Switch existing Google accounts. On each client's Google account, click **Switch to Google's official connection**. It keeps the client and what the AI may do, and signs in once more. Until January 31, 2027 the old Gmail, Drive, Calendar, Sheets and Docs tools keep working.
-3. Give each busy client its own Google app. Google's free allowance is per app, so a client that uses a lot gets an app of its own (Help: **One Google app per client**).
+3. Plan for Google's daily allowance. Each Google app gets 5,000 requests a day per product, shared by every client that signs in through it. When that runs short, turn on Google's paid tier for that app; adding more apps to get more isn't allowed by Google's terms. A client can still have a Google app of their own for their own reasons: their admin only trusts their own app, they want their name on the sign-in, or their data should stay in their own Google Cloud project (Help: **Your Google app, or your client's**).
 
 Search Console, Analytics, YouTube and Google Ads aren't part of Google's rules and work as before.
 

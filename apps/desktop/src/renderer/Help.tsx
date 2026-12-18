@@ -119,16 +119,22 @@ export function Help(props: { hosts: HostView[]; onClose: () => void }) {
         </details>
 
         <details>
-          <summary>One Google app per client</summary>
+          <summary>Your Google app, or your client's</summary>
           <ul>
             <li>
               Google's own tools (Gmail, Google Drive, Calendar, Docs, Sheets, Slides, Chat, Tasks) sign in through a Google app of yours made for AI
-              tools. Google gives each app 5,000 requests a day for each product, shared by every client that signs in through it, and starts again at
+              tools. Google allows each app 5,000 requests a day for each product, shared by every client that signs in through it, and starts again at
               midnight Pacific time. A tool's card shows today's count and warns at 80%.
             </li>
             <li>
-              Give each busy client a Google app of its own: a separate Google Cloud project, with its own allowance. Add it under{" "}
-              <strong>Your own apps</strong> (the steps are there) and pick it when you add that client's Google tools.
+              When that isn't enough, turn on Google's paid tier for that app, in its Google Cloud project. Don't add more Google apps or projects to
+              get more requests or more accounts: Google's terms don't allow working around its limits. An app that Google hasn't verified can sign in
+              a limited number of accounts; past that, apply for Google's verification of the app.
+            </li>
+            <li>
+              A client can have a Google app of their own for their own reasons: their Workspace admin only trusts their own app, they want their
+              name on the sign-in, or their data should stay in their own Google Cloud project. Add it under <strong>Your own apps</strong> and pick it
+              when you add that client's Google tools.
             </li>
             <li>
               A Google account added before Google's own tools came shows <strong>Switch to Google's official connection</strong>. It keeps the

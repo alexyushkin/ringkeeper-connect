@@ -19,7 +19,7 @@ export function usageLine(u: Usage): string | null {
   const n = (x: number) => x.toLocaleString("en-US");
   const base = `Today: ${n(u.used)} of ${n(u.limit)} ${u.product} requests through ${u.appName}, Google's free daily allowance for that app.`;
   if (u.used >= u.limit) return `${base} It's used up: Google refuses more until midnight Pacific time, in ${inWords(u.resetsInMs)}.`;
-  if (u.warn) return `${base} Nearly used up: it resets at midnight Pacific time, in ${inWords(u.resetsInMs)}. A busy client can have a Google app of its own (Help: One Google app per client).`;
+  if (u.warn) return `${base} Nearly used up: it resets at midnight Pacific time, in ${inWords(u.resetsInMs)}. If this app needs more each day, turn on Google's paid tier for it in Google Cloud (Help: Your Google app, or your client's).`;
   return `${base} It resets at midnight Pacific time.`;
 }
 

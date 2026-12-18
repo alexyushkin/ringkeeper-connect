@@ -26,7 +26,7 @@ which of its integrations should Ringkeeper Connect get, how and in what order.
 - **Publish the app.** Ringkeeper tells the user to publish ("Audience > Publish app") rather than leave the app
   in testing, because in testing Google signs every account out after 7 days.
   - Published but unverified: users click through Google's warning, and the app can sign in **100 accounts in its lifetime**.
-  - Ringkeeper's way past that: add another app.
+  - Past that: Google's verification of the app. Never another app to get around the cap.
   - Publishing needs a home page, a privacy page and an authorized domain (`yushkin.us/ringkeeper`, `/privacy`).
 - **Google Ads:** goes through the same Google app (`adwords` scope).
 
@@ -94,19 +94,19 @@ client's access token.
 marketing products agencies use. Keep PR #29's sign-in work, which both options need. Swap the five Google tiles to
 the built-in program once it's ported. Until then, they stay behind the Developer Preview.
 
-### One Google app for everyone hits the 100-account cap
+### Google's 100-account cap for unverified apps
 
-An unverified Google app can sign in only 100 accounts in its lifetime, across all users. One "Ringkeeper Connect"
-app shared by every agency would run out fast. Options:
+An unverified Google app can sign in only 100 accounts in its lifetime, across all users. Within Google's rules:
 
-1. Ours, published, for you and the first pilot clients. That's the same as Ringkeeper today.
-2. "Use your own Google app" for agencies (Ringkeeper's model), with the same steps Ringkeeper shows.
-3. Google verification of our app. The Gmail and Drive scopes are "restricted", so this means a yearly paid
-   security assessment. It removes the cap and the warning.
+1. Each agency uses its own Google app, as its own developer ("Your own apps"); Ringkeeper Connect ships none.
+2. Past 100 accounts: Google's verification of that app. The Gmail and Drive scopes are "restricted", so this
+   means a yearly paid security assessment. It removes the cap and the warning.
+3. A client's own Google app, only for the client's own reasons: their Workspace admin trusts only their own
+   app, they want their name on the sign-in, or their data should stay in their project.
 
-**Recommendation:** 1 and 2 now, 3 when there are paying users. Change the registration doc from "testing" to
-**publish**, which ends the 7-day sign-outs. Add home and privacy pages at
-`yushkin.us/ringkeeper-connect`.
+Never more apps or projects to get past the cap or to get more quota: Google's terms forbid working around
+documented limits. Publishing the app (not leaving it in testing) ends the 7-day sign-outs; it needs the home and
+privacy pages at `yushkin.us/ringkeeper-connect`.
 
 ## 3. Integration by integration
 
