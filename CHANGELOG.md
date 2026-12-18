@@ -4,6 +4,27 @@ What's new in each version of Ringkeeper Connect, in plain words. A release's pa
 shows its section under "What's new". Versions before 0.2.0-beta.16 are described on their
 [release pages](https://github.com/alexyushkin/ringkeeper-connect/releases).
 
+## 0.2.26
+
+- **Google's own tools for Gmail, Drive, Calendar, Docs, Sheets, Slides, Chat and Tasks.** From
+  February 1, 2027 Google requires AI tools to use them. Add a tool lists them by name, marked
+  "Google's own tools". They sign in through a Google app of your own made for AI tools: create
+  its client with "Use this client for an AI-powered agent" ticked (Your own apps has the steps
+  and a tick box to mark the app). Google's tools are passed through unchanged, and Google's
+  question before anything is sent, shared or deleted shows in Ringkeeper Connect's window.
+- **Switch to Google's official connection.** A Google account added before shows this button.
+  It adds Google's own tools to the same client with what the AI may do now, keeps Search
+  Console, Analytics, YouTube and Google Ads where they are, and signs in once more. The old
+  Gmail, Drive, Calendar, Sheets and Docs tools keep working until January 31, 2027 on this
+  computer; a new install starts with Google's own tools only.
+- **Google's daily allowance on each tool.** Google allows each Google app 5,000 requests a day
+  per product. The tool shows today's count and warns at 80%. When Google refuses for its
+  limits, the AI is told which limit and when it resets, so it waits instead of retrying. Help
+  has "One Google app per client" for agencies with busy clients.
+- **Nothing kept past 30 days.** The app's log now keeps 30 days at most, trimmed at start and
+  once a day. Your Ringkeeper Board hears only that a Google tool failed, never Google's own
+  wording, which can quote a message or a file.
+
 ## 0.2.25
 
 - **Only what you approve on your Ringkeeper Board.** A fourth choice for what the AI may do

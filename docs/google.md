@@ -52,4 +52,24 @@ Google counts requests per Cloud project (one Google app), per product, per day.
 - **What Connect counts.** It keeps the same count in `google-usage.json`, which holds numbers only. Each tool's card shows today's count and warns from 80%.
 - **When Google throttles.** When Google refuses a call for its limits (HTTP 429, or a failed result that says so), the AI gets a plain result, not an error. It says which limit was hit and when it resets, so the AI waits instead of retrying.
 
+## What Connect keeps (retention)
+
+Google's Addendum limits what may be kept from Workspace data:
+
+- **What Google allows.** User data may be used only for the task the user asked for, and nothing may be kept after the user revokes access. Anything derived from it (memory, embeddings, profiles) may be kept at most 30 days. No training on it.
+- **What Connect does.** It doesn't store tool results; they pass through to the AI app.
+
+What's written to disk:
+
+| File | Holds | Workspace content? |
+|---|---|---|
+| `clients.json`, `secrets.json` | Tools, settings, keys and sign-ins (encrypted) | No |
+| `activity.json` | The last 200 actions per client: tool name, kind, outcome, app, time | No |
+| `google-usage.json` | Today's request counts per Google app and product | No |
+| `gateway.log` | Events. A tool's error text can quote what it worked on (a file's name, a subject). | Possibly, in error text: **kept 30 days at most**, trimmed at start and daily (`pruneLog`) |
+| `backups/`, `host-ledger.enc` | The AI apps' own settings files, before Connect changed them | No |
+| `tools/<client>/…` | Social's drafts and their pictures | No (not Workspace) |
+
+Google's approval questions are shown in the window and not kept. The user's own Ringkeeper Board hears that a Google tool failed, never Google's own wording.
+
 An agency should give each busy client its own Google app, since each project has its own allowance. That's the "One Google app per client" help page.
