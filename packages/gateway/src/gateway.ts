@@ -29,6 +29,7 @@ import { nullLogger, type Logger } from "./log.js";
 import { DEFAULT_GUARD, actionKind, knownRead, offersAction, type ActionKind, type Activity } from "./guard.js";
 import { BOARD_CHECK_MS, askBoard, reportToBoard } from "./board.js";
 import { chooseClient, resultLabel } from "./which-client.js";
+import { GoogleUsage, googleProduct, googleToolLabel, isThrottled, throttleNotice, type UsageToday } from "./google-workspace.js";
 import {
   META_CALL_TOOL,
   META_HELP,
@@ -130,6 +131,8 @@ export interface ConnectionStatus {
   tools: number;
   /** The ones the AI apps get, after the user's choice. */
   offered: number;
+  /** One of Google's own servers: today's requests through its Google app, for this product. */
+  googleUsage?: UsageToday & { product: string; appName: string };
 }
 
 /** One of a tool's actions, for choosing which ones the AI apps get. */
@@ -168,6 +171,10 @@ export interface GatewayOptions {
   help?: (request: { question: string; host: string }) => string | Promise<string>;
   /** Something was done, or refused, for a client. Never carries what was sent or returned. */
   onActivity?: (activity: Activity) => void;
+  /** Requests to Google's own servers today, per Google app and product (google-workspace.ts). */
+  googleUsage?: GoogleUsage;
+  /** A Google app's name as the user gave it, by its id. */
+  appName?: (appId: string) => string | undefined;
 }
 
 interface Session {
@@ -401,15 +408,40 @@ export class Gateway {
     }
   }
 
+  /** Whose tool this is, in the label the AI sees on each of its tools. */
+  private toolLabel(u: Upstream, client: ClientConfig): string {
+    const google = this.googleOf(u);
+    if (google && u.owner.id !== EVERY_CLIENT_ID) return googleToolLabel(client.name, google.product);
+    return `${u.owner.id === EVERY_CLIENT_ID ? `${u.conn.name}, for every client (now ${client.name})` : `${client.name}'s ${u.conn.name}`}, via Ringkeeper Connect`;
+  }
+
   connectionStatuses(): ConnectionStatus[] {
-    return this.upstreams.map((u) => ({
-      clientId: u.owner.id,
-      connectionId: u.conn.id,
-      status: u.status,
-      problem: u.status === "error" || u.status === "needs_key" || u.status === "needs_signin" ? u.error : undefined,
-      tools: u.tools.length,
-      offered: u.tools.filter((t) => offersAction(u.conn.actions, t)).length,
-    }));
+    return this.upstreams.map((u) => {
+      const google = this.googleOf(u);
+      return {
+        clientId: u.owner.id,
+        connectionId: u.conn.id,
+        status: u.status,
+        problem: u.status === "error" || u.status === "needs_key" || u.status === "needs_signin" ? u.error : undefined,
+        tools: u.tools.length,
+        offered: u.tools.filter((t) => offersAction(u.conn.actions, t)).length,
+        ...(google ? { googleUsage: { ...this.usage.get(google.appId, google.product.id), product: google.product.name, appName: google.appName } } : {}),
+      };
+    });
+  }
+
+  private get usage(): GoogleUsage {
+    return (this.ownUsage ??= this.opts.googleUsage ?? new GoogleUsage());
+  }
+  private ownUsage?: GoogleUsage;
+
+  /** One of Google's own servers, and the Google app it signs in through (whose quota it uses). */
+  private googleOf(u: Upstream): { product: NonNullable<ReturnType<typeof googleProduct>>; appId: string; appName: string } | undefined {
+    if (u.conn.kind !== "remote") return undefined;
+    const product = googleProduct(u.conn.url);
+    if (!product) return undefined;
+    const appId = u.conn.oauth?.app ?? "";
+    return { product, appId, appName: this.opts.appName?.(appId) ?? "your Google app" };
   }
 
   /**
@@ -528,7 +560,7 @@ export class Gateway {
     return {
       ...t,
       name: `${u.conn.id}${TOOL_PREFIX_SEPARATOR}${t.name}`,
-      description: `[${u.owner.id === EVERY_CLIENT_ID ? `${u.conn.name}, for every client (now ${client.name})` : `${client.name}'s ${u.conn.name}`}, via Ringkeeper Connect] ${t.description ?? ""}`.trim(),
+      description: `[${this.toolLabel(u, client)}] ${t.description ?? ""}`.trim(),
       inputSchema,
     };
   }
@@ -802,12 +834,34 @@ export class Gateway {
       }
     };
     let result: CallToolResult;
+    const google = this.googleOf(upstream);
+    const connLabelFor = shared ? `${upstream.conn.name}, for every client` : upstream.conn.name;
+    // Google says plainly when it refuses a call for its limits: as a result, so the AI waits.
+    const throttled = (said: string, usage: UsageToday): CallToolResult =>
+      labelResult(text(throttleNotice({ product: google!.product, connectionLabel: client.name, appName: google!.appName, text: said, usage })), client, connLabelFor, notActive, active);
     try {
       result = await upstream.callTool(toolName, original);
     } catch (err) {
+      const said = err instanceof Error ? err.message : String(err);
       note("failed");
-      report("failed", err instanceof Error ? err.message : String(err));
+      report("failed", said);
+      if (google && /HTTP|\b4\d\d\b|\b5\d\d\b/.test(said)) {
+        const usage = this.usage.add(google.appId, google.product.id, toolName);
+        if (isThrottled(said)) {
+          this.log({ ev: "google_throttled", client: client.id, conn: upstream.conn.id, product: google.product.id });
+          return throttled(said, usage);
+        }
+      }
       throw err;
+    }
+    if (google) {
+      const usage = this.usage.add(google.appId, google.product.id, toolName);
+      if (result.isError && isThrottled(firstText(result))) {
+        this.log({ ev: "google_throttled", client: client.id, conn: upstream.conn.id, product: google.product.id });
+        note("failed");
+        report("failed", "Google's limit");
+        return throttled(firstText(result), usage);
+      }
     }
     note(result.isError ? "failed" : "ran");
     report(result.isError ? "failed" : "ok", result.isError ? firstText(result) : "");

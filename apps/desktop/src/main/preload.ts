@@ -50,6 +50,8 @@ const api: RingkeeperApi = {
   addFromCatalog: call("addFromCatalog") as RingkeeperApi["addFromCatalog"],
   signIn: call("signIn") as RingkeeperApi["signIn"],
   editBuiltIn: call("editBuiltIn") as RingkeeperApi["editBuiltIn"],
+  switchToGoogleOwn: call("switchToGoogleOwn") as RingkeeperApi["switchToGoogleOwn"],
+  signInTogether: call("signInTogether") as RingkeeperApi["signInTogether"],
   testKey: call("testKey") as RingkeeperApi["testKey"],
   listOwnApps: call("listOwnApps") as RingkeeperApi["listOwnApps"],
   addOwnApp: call("addOwnApp") as RingkeeperApi["addOwnApp"],

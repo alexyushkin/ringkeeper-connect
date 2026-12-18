@@ -72,7 +72,9 @@ function googleClient(base: string, access: string, extra: Record<string, unknow
         name: "Google",
         command: BUILTIN_TOOLS_COMMAND,
         args: ["google"],
-        env: { RINGKEEPER_ACCESS: access, RINGKEEPER_TOOLS_BASE_CALENDAR: `${base}/calendar` },
+        // Ringkeeper Connect's own Calendar tools, as on a computer that still has them (Google's cutoff),
+        // on a fixed day before it so the test doesn't stop working after.
+        env: { RINGKEEPER_ACCESS: access, RINGKEEPER_TOOLS_BASE_CALENDAR: `${base}/calendar`, RINGKEEPER_GOOGLE_WORKSPACE_UNTIL: "2027-02-01T08:00:00.000Z", RINGKEEPER_TOOLS_NOW: "2026-12-18T12:00:00.000Z" },
         oauth: { key: "acme/google", app: "google", scope: "openid email https://www.googleapis.com/auth/calendar.events.readonly" },
         ...extra,
       },

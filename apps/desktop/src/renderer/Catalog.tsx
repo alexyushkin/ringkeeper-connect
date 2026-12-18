@@ -364,7 +364,13 @@ function ServiceForm(props: {
           Signing in to {service.name} goes through a {vendor} app of your own. Set one up first: it's free, takes a few minutes, and the steps are there.
         </div>
       )}
-      {unavailable && option.app !== "meta" && !ownMcpApp && (
+      {unavailable && option.agentApp && (
+        <div className="notice info">
+          {service.name} here is Google's own tool, and Google only lets AI tools reach it through a Google app of your own made for them. Set one up: when you create its client in
+          Google Cloud, tick "Use this client for an AI-powered agent". It's free, and the steps are there.
+        </div>
+      )}
+      {unavailable && option.app !== "meta" && !ownMcpApp && !option.agentApp && (
         <div className="notice info">
           {service.name} signs in through a {vendor} app of your own: Ringkeeper Connect has none, so your clients' mail and files only go through an app you control. Set
           one up first: it's free, takes about 10 minutes, and the steps are there.

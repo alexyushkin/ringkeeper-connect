@@ -95,6 +95,25 @@ export function Help(props: { hosts: HostView[]; onClose: () => void }) {
         </details>
 
         <details>
+          <summary>One Google app per client</summary>
+          <ul>
+            <li>
+              Google's own tools (Gmail, Google Drive, Calendar, Docs, Sheets, Slides, Chat, Tasks) sign in through a Google app of yours made for AI
+              tools. Google gives each app 5,000 requests a day for each product, shared by every client that signs in through it, and starts again at
+              midnight Pacific time. A tool's card shows today's count and warns at 80%.
+            </li>
+            <li>
+              Give each busy client a Google app of its own: a separate Google Cloud project, with its own allowance. Add it under{" "}
+              <strong>Your own apps</strong> (the steps are there) and pick it when you add that client's Google tools.
+            </li>
+            <li>
+              A Google account added before Google's own tools came shows <strong>Switch to Google's official connection</strong>. It keeps the
+              client and what the AI may do, and signs in once more. From February 1, 2027, Google requires it.
+            </li>
+          </ul>
+        </details>
+
+        <details>
           <summary>What it changes on this computer</summary>
           <ul>
             <li>

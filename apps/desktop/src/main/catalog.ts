@@ -27,12 +27,31 @@ import {
   type OAuthStateStore,
   type RegisteredApp,
   vendorName,
+  WORKSPACE_REST_ENDS,
 } from "@ringkeeper/gateway";
 
 import { OWN_APP_LINKS, type ConnectionView } from "../shared/api.js";
+import { hasWorkspace, switchPlan } from "./google-switch.js";
 import { serviceOf } from "./help.js";
 
 export class CatalogActionError extends Error {}
+
+/** The built-in Google account once Google's cutoff applies: what's left in it. */
+const GOOGLE_ACCOUNT_AFTER_CUTOFF =
+  "Search Console, Analytics, YouTube and Google Ads for one of the client's Google accounts. For Gmail, Drive, Calendar, Docs and Sheets, add Google's own tools (Gmail, Google Drive…).";
+
+/** The built-in Google option without its Gmail, Drive, Calendar, Sheets and Docs tick boxes. */
+function withoutWorkspaceTicks(o: CatalogOption): CatalogOption {
+  if (!o.access) return o;
+  const kept = o.access.filter((a) => !WORKSPACE_TICKS.has(a.id));
+  // Something stays ticked to begin with.
+  return { ...o, access: kept.some((a) => a.default) ? kept : kept.map((a, i) => (i === 0 ? { ...a, default: true } : a)) };
+}
+const WORKSPACE_TICKS = new Set(["mail_read", "mail_send", "mail_drafts", "mail_trash", "drive_files", "drive_read_all", "calendar_read", "calendar_write", "sheets_read", "sheets_write", "docs_read", "docs_write"]);
+
+/** Google's own tools: what to do when no Google app of the user's is made for AI tools. */
+export const GOOGLE_AGENT_APP_NEEDED =
+  'Google only lets AI tools reach its own tools through a Google app made for them. Under "Your own apps", add a Google app whose client was created with "Use this client for an AI-powered agent" ticked (the steps are there), then try again.';
 
 /** Meta's own ads server: it only lets the AI apps Meta approved in (a token from any other app gets 401). */
 export const META_ADS_SERVER = "https://mcp.facebook.com/ads";
@@ -170,25 +189,29 @@ export class CatalogActions {
       /** The apps sign-ins can use, by id: the user's own (Ringkeeper Connect ships none). */
       apps?: Record<string, RegisteredApp>;
       /** The user's own apps, by name (see own-apps.ts). */
-      ownApps?: () => Array<{ id: string; vendor: string; name: string }>;
+      ownApps?: () => Array<{ id: string; vendor: string; name: string; agent?: boolean }>;
       /** Checks a pasted key with its vendor ("Test connection"); swappable in tests. */
       checkKey?: (check: KeyCheck, key: string, settings: Record<string, string>) => Promise<KeyCheckResult>;
     },
   ) {}
 
   /** The apps a sign-in with this vendor can go through: only the user's own, never one of Ringkeeper Connect's. */
-  private signInApps(vendor: string): Array<{ id: string; name: string }> {
+  private signInApps(vendor: string, agentOnly = false): Array<{ id: string; name: string }> {
     const apps = this.deps.apps ?? {};
-    return (this.deps.ownApps?.() ?? []).filter((a) => a.vendor === vendor && apps[a.id]).map((a) => ({ id: a.id, name: a.name }));
+    return (this.deps.ownApps?.() ?? []).filter((a) => a.vendor === vendor && apps[a.id] && (!agentOnly || a.agent)).map((a) => ({ id: a.id, name: a.name }));
   }
 
   /** The catalog, with options that sign in through an app of the user's own marked unavailable until they've added one. */
   services(): CatalogService[] {
+    const restOpen = this.workspaceRestOpen();
     return catalog.services.map((s) => ({
       ...s,
-      options: s.options.map((o) => {
+      ...(s.id === "google" && !restOpen ? { description: GOOGLE_ACCOUNT_AFTER_CUTOFF } : {}),
+      options: s.options.map((original) => {
+        // Gmail, Drive, Calendar, Sheets and Docs come from Google's own tools now.
+        const o = s.id === "google" && !restOpen ? withoutWorkspaceTicks(original) : original;
         if (!o.app) return o;
-        const signInApps = this.signInApps(o.app);
+        const signInApps = this.signInApps(o.app, !!o.agentApp);
         return signInApps.length ? { ...o, signInApps } : { ...o, unavailable: true };
       }),
     }));
@@ -219,11 +242,14 @@ export class CatalogActions {
     if (this.option(serviceId, optionId)?.accounts) input = { ...input, fields: [...input.fields, { name: SOCIAL_ACCOUNTS_SETTING, value: "{}", secret: true }] };
     if (input.oauthApp) {
       const vendor = input.oauthApp;
-      const choices = this.signInApps(vendor);
+      const agentOnly = !!this.option(serviceId, optionId)?.agentApp;
+      const choices = this.signInApps(vendor, agentOnly);
       const chosen = appId ?? choices[0]?.id;
       if (!chosen || !choices.some((c) => c.id === chosen))
         throw new CatalogActionError(
-          choices.length
+          agentOnly && !choices.length
+            ? GOOGLE_AGENT_APP_NEEDED
+            : choices.length
             ? `That ${vendorName(vendor)} app isn't set up anymore. Choose another one.`
             : vendor === "meta"
               ? 'Meta Ads signs in through your own Meta app. Set one up under "Your own apps" first.'
@@ -550,6 +576,102 @@ export class CatalogActions {
     const settings = this.deps.store.settings;
     const ask = signedIn && feedbackServiceFor(signedIn, settings.toolFeedback);
     if (ask) this.deps.store.updateSettings({ feedbackAsk: { clientId, connectionId, serviceId: ask.id } });
+    this.deps.onChange();
+  }
+
+  /** Ringkeeper Connect's own Gmail, Drive, Calendar, Sheets and Docs tools are still allowed on this computer. */
+  workspaceRestOpen(now = Date.now()): boolean {
+    return !!this.deps.store.settings.googleWorkspaceRest && now < WORKSPACE_REST_ENDS;
+  }
+
+  /**
+   * "Switch to Google's official connection": a Google account with Ringkeeper Connect's own
+   * tools becomes Google's own tools for its Gmail, Drive, Calendar, Docs and Sheets abilities, in
+   * the same client, signing in through a Google app made for AI tools. What isn't Workspace stays
+   * on the original; with nothing left, it's removed. The new tools then sign in together.
+   */
+  switchToGoogleOwn(clientId: string, connectionId: string, appId?: string): { connectionIds: string[]; kept: boolean } {
+    const client = this.deps.store.view(clientId);
+    const conn = client?.connections.find((c) => c.id === connectionId);
+    if (!client || !conn) throw new StoreError("That tool no longer exists.");
+    if (conn.kind !== "local" || conn.command !== BUILTIN_COMMAND || conn.args[0] !== "google")
+      throw new CatalogActionError("Only a Google account added with Ringkeeper Connect's own tools can switch.");
+    const ticked = (conn.fields.find((f) => f.name === ACCESS_SETTING)?.value ?? "").split(",").filter(Boolean);
+    if (!hasWorkspace(ticked)) throw new CatalogActionError(`${conn.name} for ${client.name} has no Gmail, Drive, Calendar, Docs or Sheets to switch.`);
+    const choices = this.signInApps("google", true);
+    const chosen = appId ?? choices[0]?.id;
+    if (!chosen || !choices.some((c) => c.id === chosen)) throw new CatalogActionError(choices.length ? "That Google app isn't set up anymore. Choose another one." : GOOGLE_AGENT_APP_NEEDED);
+    const names = Object.fromEntries(catalog.services.map((x) => [x.id, x.name]));
+    const plan = switchPlan(conn.name, ticked, names);
+    const made: string[] = [];
+    try {
+      for (const p of plan.add) made.push(this.add(clientId, p.service, "signin", {}, p.name, p.access, chosen).connectionId);
+    } catch (err) {
+      // All or nothing: the original stays as it was.
+      for (const id of made) this.deps.store.removeConnection(clientId, id);
+      throw err;
+    }
+    if (plan.keep.length) {
+      const option = this.builtInOption(conn);
+      this.deps.store.updateConnection(clientId, connectionId, {
+        kind: "local",
+        name: conn.name,
+        command: conn.command,
+        args: [...conn.args],
+        fields: [
+          ...conn.fields.filter((f) => f.name !== ACCESS_SETTING).map((f) => (f.secret ? { name: f.name, secret: true } : { name: f.name, secret: false, value: f.value })),
+          { name: ACCESS_SETTING, secret: false, value: plan.keep.join(",") },
+        ],
+        ...(conn.auth ? { auth: conn.auth } : {}),
+        ...(conn.oauthApp ? { oauthApp: conn.oauthApp } : {}),
+        // Fewer permissions: the saved sign-in still covers them.
+        ...(option?.access ? { scope: scopeFor(option.scope, chosenAccess(option.access, plan.keep)) } : conn.scope ? { scope: conn.scope } : {}),
+      });
+    } else this.deps.store.removeConnection(clientId, connectionId);
+    this.deps.gateway().applyConfig(this.deps.store.toGatewayConfig(), this.deps.store.activeClientId);
+    this.deps.onChange();
+    return { connectionIds: made, kept: plan.keep.length > 0 };
+  }
+
+  /**
+   * Sign in once for several of Google's own tools of one client and account (after a switch): one
+   * Google page asks for everything they need, and each keeps the same sign-in.
+   */
+  async signInTogether(clientId: string, connectionIds: string[]): Promise<void> {
+    const client = this.deps.store.view(clientId);
+    const conns = connectionIds.map((id) => client?.connections.find((c) => c.id === id));
+    if (!client || !conns.length || conns.some((c) => !c || c.auth !== "oauth" || !c.oauthApp)) throw new StoreError("Those tools no longer exist.");
+    const apps = new Set(conns.map((c) => c!.oauthApp));
+    const app = this.deps.apps?.[[...apps][0]!];
+    if (apps.size !== 1 || !app) throw new CatalogActionError("Sign in to each of these tools on its own.");
+    const scope = [...new Set(conns.flatMap((c) => (c!.scope ?? "").split(/\s+/)).filter(Boolean))].join(" ");
+    this.signingIn?.abort();
+    const ctrl = new AbortController();
+    this.signingIn = ctrl;
+    const first = oauthKey(clientId, connectionIds[0]!);
+    try {
+      await signInDirect({
+        label: `Google for ${client.name}`,
+        store: this.deps.oauthStore,
+        key: first,
+        openBrowser: (url: string) => {
+          this.deps.showSignInLink(url);
+          this.deps.openExternal(url);
+        },
+        signal: ctrl.signal,
+        app,
+        scope,
+      });
+    } catch (err) {
+      if (err instanceof SignInError) throw new CatalogActionError(err.message);
+      throw err;
+    } finally {
+      if (this.signingIn === ctrl) this.signingIn = undefined;
+    }
+    const saved = this.deps.oauthStore.load(first);
+    if (saved) for (const id of connectionIds.slice(1)) this.deps.oauthStore.save(oauthKey(clientId, id), structuredClone(saved));
+    this.deps.gateway().applyConfig(this.deps.store.toGatewayConfig(), this.deps.store.activeClientId);
+    for (const id of connectionIds) this.deps.gateway().restartConnection(clientId, id);
     this.deps.onChange();
   }
 

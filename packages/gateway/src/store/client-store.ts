@@ -4,7 +4,8 @@ import fs from "node:fs";
 import { randomBytes } from "node:crypto";
 import { readJson, writeJsonAtomic } from "../runtime.js";
 import { boardUrlProblem, isConnectionEnv, type BoardLink, type ConnectionEnv } from "../board.js";
-import { EVERY_CLIENT_ID, type ConnectionConfig, type GatewayConfig } from "../config.js";
+import { BUILTIN_TOOLS_COMMAND, EVERY_CLIENT_ID, type ConnectionConfig, type GatewayConfig } from "../config.js";
+import { WORKSPACE_REST_ENDS, WORKSPACE_REST_SETTING } from "../google-workspace.js";
 import { DEFAULT_DYNAMIC_HOSTS } from "../meta-tools.js";
 import { DEFAULT_GUARD, isActionChoice, isClientGuard, type ActionChoice, type ClientGuard } from "../guard.js";
 import type { SecretStore } from "./secrets.js";
@@ -109,6 +110,12 @@ export interface Settings {
   ownApps?: OwnAppRecord[];
   /** The user's own Ringkeeper Board, for clients set to "Only what I approve on my board". Its check key is kept encrypted (BOARD_KEY). */
   board?: { url: string };
+  /**
+   * Ringkeeper Connect's own Gmail, Drive, Calendar, Sheets and Docs tools (Google's REST APIs)
+   * stay on until Google's cutoff (WORKSPACE_REST_ENDS): true for computers that used Ringkeeper
+   * Connect before Google's own tools came; new ones start with Google's own tools only.
+   */
+  googleWorkspaceRest?: boolean;
 }
 
 /** Where the board's check key is kept. "~" never appears in a client's id, so removing a client can't touch it. */
@@ -129,6 +136,11 @@ export interface OwnAppRecord {
   tenant?: string;
   /** Meta only: the Threads app ID the same Meta app shows for its Threads use case (its secret is kept like the App secret, threadsSecretKey). */
   threadsAppId?: string;
+  /**
+   * Google only: made for AI tools ("Use this client for an AI-powered agent" was ticked when the
+   * client was created in Google Cloud). Only such an app can sign in to Google's own tools.
+   */
+  agent?: true;
 }
 
 /** Where a Meta app's Threads app secret is kept. */
@@ -411,6 +423,17 @@ export class ClientStore {
     return this.data.activeClientId;
   }
 
+  /**
+   * Whether Ringkeeper Connect's own Gmail, Drive, Calendar, Sheets and Docs tools stay (until
+   * Google's cutoff): decided once, on the first start of a version that has Google's own tools.
+   * A computer that was set up before keeps them; a new one starts without.
+   */
+  settleGoogleWorkspaceRest(): void {
+    if (this.data.settings.googleWorkspaceRest !== undefined) return;
+    const usedBefore = this.data.settings.setupDone || this.data.clients.some((c) => c.connections.length > 0);
+    this.updateSettings({ googleWorkspaceRest: usedBefore });
+  }
+
   get settings(): Settings {
     return { ...this.data.settings, dynamicHosts: [...this.data.settings.dynamicHosts] };
   }
@@ -601,6 +624,9 @@ export class ClientStore {
             needsSignIn: !this.secrets.has(oauthKey(ownerId, conn.id)),
           }
         : {};
+    // The built-in Google tools: Gmail, Drive, Calendar, Sheets and Docs stay only until Google's cutoff.
+    if (conn.kind === "local" && conn.command === BUILTIN_TOOLS_COMMAND && conn.args[0] === "google" && this.data.settings.googleWorkspaceRest)
+      resolved[WORKSPACE_REST_SETTING] = new Date(WORKSPACE_REST_ENDS).toISOString();
     return conn.kind === "local"
       ? { ...base, kind: "local", command: conn.command, args: [...conn.args], env: resolved, ...oauth }
       : { ...base, kind: "remote", url: conn.url, ...(conn.transport ? { transport: conn.transport } : {}), ...oauth, headers: resolved };

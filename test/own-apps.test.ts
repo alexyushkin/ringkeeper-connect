@@ -169,7 +169,7 @@ describe("your own Google apps", () => {
   it("checks the client with Google, then keeps its secret encrypted and out of the settings", async () => {
     const { own, apps, dir, google, secrets } = await setup();
     const added = await own.add({ name: "Acme Agency", clientId: ` ${CLIENT_ID} `, clientSecret: ` ${SECRET}\n` });
-    expect(added).toEqual({ id: "google:acme_agency", vendor: "google", name: "Acme Agency", clientId: CLIENT_ID, usedBy: [] });
+    expect(added).toEqual({ id: "google:acme_agency", vendor: "google", name: "Acme Agency", clientId: CLIENT_ID, agent: false, usedBy: [] });
     // The check sent a code that can't work, so nothing was created at Google.
     expect(google.seen[0]).toMatchObject({ grant_type: "authorization_code", code: "ringkeeper-connect-check", client_id: CLIENT_ID });
     expect(apps["google:acme_agency"]).toMatchObject({ clientId: CLIENT_ID, clientSecret: SECRET, authParams: { access_type: "offline", prompt: "consent select_account" } });

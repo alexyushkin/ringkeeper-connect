@@ -38,6 +38,8 @@ export interface OwnAppView {
   tenant?: string;
   /** Meta: the Threads app ID, when its Threads side is set up too (for Social). */
   threadsAppId?: string;
+  /** Google: made for AI tools, so it can sign in to Google's own tools. */
+  agent?: boolean;
   /** The tools that sign in through it, as "Acme > Google". */
   usedBy: string[];
 }
@@ -57,6 +59,8 @@ export interface OwnAppInput {
    */
   threadsAppId?: string;
   threadsAppSecret?: string;
+  /** Google only: made for AI tools. Left out on an edit: keep it. */
+  agent?: boolean;
 }
 
 const MOST_APPS = 20;
@@ -279,6 +283,7 @@ export class OwnApps {
       clientId: r.clientId,
       ...(r.vendor === "microsoft" ? { tenant: r.tenant ?? "common" } : {}),
       ...(r.threadsAppId ? { threadsAppId: r.threadsAppId } : {}),
+      ...(r.vendor === "google" ? { agent: !!r.agent } : {}),
       usedBy: this.users(r.id).map((u) => u.label),
     }));
   }
@@ -349,7 +354,10 @@ export class OwnApps {
     for (let n = 2; records.some((r) => r.id === id); n++) id = `${base}_${n}`;
     if (secret) this.deps.secrets.set(ownAppSecretKey(id), secret);
     if (threads.secret) this.deps.secrets.set(threadsSecretKey(id), threads.secret);
-    this.deps.store.updateSettings({ ownApps: [...records, { id, vendor, name, clientId, ...(tenant ? { tenant } : {}), ...(threads.id ? { threadsAppId: threads.id } : {}) }] });
+    const agent = vendor === "google" && input.agent === true;
+    this.deps.store.updateSettings({
+      ownApps: [...records, { id, vendor, name, clientId, ...(tenant ? { tenant } : {}), ...(threads.id ? { threadsAppId: threads.id } : {}), ...(agent ? { agent: true as const } : {}) }],
+    });
     this.sync();
     return this.list().find((a) => a.id === id)!;
   }
@@ -401,8 +409,9 @@ export class OwnApps {
     this.deps.store.updateSettings({
       ownApps: records.map((r) => {
         if (r.id !== id) return r;
-        const { threadsAppId: _old, ...rest } = r;
-        return { ...rest, name, clientId, ...(tenant ? { tenant } : {}), ...(threadsAppId ? { threadsAppId } : {}) };
+        const { threadsAppId: _old, agent: _wasAgent, ...rest } = r;
+        const agent = vendor === "google" && (input.agent === undefined ? !!r.agent : input.agent === true);
+        return { ...rest, name, clientId, ...(tenant ? { tenant } : {}), ...(threadsAppId ? { threadsAppId } : {}), ...(agent ? { agent: true as const } : {}) };
       }),
     });
     this.sync();

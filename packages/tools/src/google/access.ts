@@ -33,3 +33,24 @@ export const ACCESS_KEYS = Object.keys(GOOGLE_ACCESS) as AccessKey[];
 export function accessLabels(keys: readonly string[]): string {
   return keys.map((k) => `"${GOOGLE_ACCESS[k as AccessKey]?.label ?? k}"`).join(" or ");
 }
+
+/**
+ * The Google Workspace abilities (Gmail, Drive, Calendar, Sheets, Docs): REST APIs that Google's
+ * Workspace AI Tools Addendum closes to AI tools on February 1, 2027 (docs/google.md). Search
+ * Console, Analytics, YouTube and Google Ads aren't Workspace, so they stay.
+ */
+export const WORKSPACE_KEYS: readonly AccessKey[] = [
+  "mail_read", "mail_send", "mail_drafts", "mail_trash", "drive_files", "drive_read_all",
+  "calendar_read", "calendar_write", "sheets_read", "sheets_write", "docs_read", "docs_write",
+];
+/** Midnight Pacific at the start of February 1, 2027 (as the gateway's WORKSPACE_REST_ENDS). */
+export const WORKSPACE_REST_ENDS = Date.UTC(2027, 1, 1, 8, 0, 0);
+/** The setting the app gives the program while these tools are still allowed on this computer: when they end. */
+export const WORKSPACE_REST_SETTING = "RINGKEEPER_GOOGLE_WORKSPACE_UNTIL";
+
+/** The ticked abilities this program may offer now: no Workspace ones unless the app still allows them. */
+export function allowedAccess(access: Set<string>, env: NodeJS.ProcessEnv, now: number): Set<string> {
+  const until = Date.parse(env[WORKSPACE_REST_SETTING] ?? "");
+  const open = Number.isFinite(until) && now < until && now < WORKSPACE_REST_ENDS;
+  return open ? access : new Set([...access].filter((k) => !(WORKSPACE_KEYS as readonly string[]).includes(k)));
+}

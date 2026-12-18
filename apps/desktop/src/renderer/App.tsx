@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { hasWorkspaceTicks, switchNote, usageLine } from "./google-text";
+import { GoogleSwitchDialog } from "./GoogleSwitch";
 import { OwnApps } from "./OwnApps";
 import logo from "./assets/logo.png";
 import { AppsSection, FoundBanner, Setup } from "./Setup";
@@ -338,6 +340,8 @@ export function App() {
             onSupport={(conn) => setDialog({ kind: "support", client: selected, conn })}
             boardSet={!!state.settings.board?.url}
             onBoard={() => setDialog({ kind: "board" })}
+            googleRestOn={!!state.settings.googleWorkspaceRest}
+            onSwitchGoogle={(conn) => setDialog({ kind: "google-switch", client: selected, conn })}
           />
         )}
       </main>
@@ -353,6 +357,7 @@ export function App() {
           onClientAdded={(id) => setSelectedId(id)}
           onHint={setHint}
           onAdvanced={(client) => setDialog({ kind: "connection", client })}
+          onOwnApps={() => setDialog({ kind: "own-apps" })}
         />
       )}
     </div>
@@ -474,6 +479,9 @@ function ClientPanel(props: {
   /** A Ringkeeper Board is set up (for "Only what I approve on my board"). */
   boardSet: boolean;
   onBoard: () => void;
+  /** Ringkeeper Connect's own Gmail, Drive, Calendar, Sheets and Docs tools are still on here (until Google's cutoff). */
+  googleRestOn: boolean;
+  onSwitchGoogle: (c: ConnectionView) => void;
   run: Run;
 }) {
   const { client } = props;
@@ -605,6 +613,12 @@ function ClientPanel(props: {
                   ? `Sign in with ${isEvery ? "your" : `${client.name}'s`} account to use it.`
                   : s?.problem;
             const chosen = actionsNote(conn, s);
+            // Google's own tools: today's requests against Google's daily allowance for its app.
+            const usage = s?.googleUsage ? usageLine(s.googleUsage) : null;
+            const googleOwn = conn.kind === "remote" && /^https:\/\/[a-z]+mcp\.googleapis\.com\//.test(conn.url);
+            // A Google account with Ringkeeper Connect's own Gmail, Drive…: offer Google's official connection.
+            const toSwitch = builtIn && conn.kind === "local" && conn.args[0] === "google" && hasWorkspaceTicks(conn.fields.find((f) => f.name === "RINGKEEPER_ACCESS")?.value);
+            const switching = toSwitch ? switchNote(props.googleRestOn, Date.now()) : null;
             // A pasted key (a Meta access token) that stops working within a week, or already has.
             const expiring = keyExpiryWarning(conn);
             // A sign-in the service set to end within a week, or that has.
@@ -614,9 +628,11 @@ function ClientPanel(props: {
                 <div className="connection-main">
                   <div className="connection-name">{conn.name}</div>
                   <div className="connection-where" title={conn.kind === "remote" ? conn.url : undefined}>
-                    {conn.kind === "remote" ? conn.url : builtIn ? "Built into Ringkeeper Connect" : "Program on this computer"}
+                    {googleOwn ? "Google's own tool, passed through unchanged" : conn.kind === "remote" ? conn.url : builtIn ? "Built into Ringkeeper Connect" : "Program on this computer"}
                   </div>
                   {chosen && <div className="connection-note">{chosen}</div>}
+                  {usage && <div className={s?.googleUsage?.warn ? "problem warn" : "connection-note"}>{usage}</div>}
+                  {switching && !conn.off && <div className={`problem ${switching.tone}`}>{switching.text}</div>}
                   {conn.environment && <div className="connection-note">{conn.environment === "dev" ? "Dev (development)" : "Staging"}: your Ringkeeper Board is told this.</div>}
                   {problem && status.tone !== "ok" && <div className={`problem ${status.tone}`}>{problem}</div>}
                   {expiring && <div className="problem warn">{expiring}</div>}
@@ -648,6 +664,11 @@ function ClientPanel(props: {
                   {isSocialConn(conn) && !conn.off && !conn.copiedFrom && (
                     <button className={s?.status === "needs_signin" ? "primary" : ""} onClick={() => props.onSignIn(conn)}>
                       Accounts
+                    </button>
+                  )}
+                  {toSwitch && !conn.off && !conn.copiedFrom && (
+                    <button className={switching?.tone === "bad" ? "primary" : ""} onClick={() => props.onSwitchGoogle(conn)}>
+                      Switch to Google's official connection
                     </button>
                   )}
                   {!conn.copiedFrom && <button onClick={() => props.onEditConnection(conn)}>Edit</button>}
@@ -698,6 +719,7 @@ type DialogState =
   | { kind: "restore" }
   | { kind: "add"; client: ClientView; toolId?: string }
   | { kind: "signin"; client: ClientView; conn: ConnectionView }
+  | { kind: "google-switch"; client: ClientView; conn: ConnectionView }
   | { kind: "social"; client: ClientView; conn: ConnectionView }
   | { kind: "actions"; client: ClientView; conn: ConnectionView }
   | { kind: "move-every"; client: ClientView; conn: ConnectionView }
@@ -715,6 +737,7 @@ function Dialogs(props: {
   onClientAdded: (id: string) => void;
   onHint: (text: string) => void;
   onAdvanced: (client: ClientView) => void;
+  onOwnApps: () => void;
 }) {
   const { dialog, close, run } = props;
   switch (dialog.kind) {
@@ -798,6 +821,8 @@ function Dialogs(props: {
       );
     case "signin":
       return <SignIn client={dialog.client} connectionId={dialog.conn.id} name={dialog.conn.name} run={run} onClose={close} />;
+    case "google-switch":
+      return <GoogleSwitchDialog client={dialog.client} conn={dialog.conn} run={run} onClose={close} onOwnApps={props.onOwnApps} />;
     case "social":
       return <SocialAccounts client={dialog.client} connectionId={dialog.conn.id} name={dialog.conn.name} run={run} onClose={close} />;
     case "restore":
