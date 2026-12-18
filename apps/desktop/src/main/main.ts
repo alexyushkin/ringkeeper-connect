@@ -15,6 +15,7 @@ import {
   secretOAuthStore,
   dataFiles,
   fileLogger,
+  pruneLog,
   loadOrCreateInstallSettings,
   readRuntimeInfo,
   resolveDataDir,
@@ -64,6 +65,9 @@ app.setAppUserModelId(app.isPackaged ? "com.ringkeeper.connect" : process.execPa
 const startedInBackground = process.argv.includes("--background");
 // The window follows the system theme. For screenshots and testing, RINGKEEPER_THEME=light|dark overrides it.
 if (process.env.RINGKEEPER_THEME === "light" || process.env.RINGKEEPER_THEME === "dark") nativeTheme.themeSource = process.env.RINGKEEPER_THEME;
+// Nothing in the log is kept past 30 days (Google's AI tools terms): trimmed now and once a day.
+pruneLog(files.log);
+setInterval(() => pruneLog(files.log), 24 * 3600_000).unref();
 const log = fileLogger(files.log);
 // What AI apps did for each client (never what was sent or returned).
 const activity = new ActivityLog(join(dataDir, "activity.json"));

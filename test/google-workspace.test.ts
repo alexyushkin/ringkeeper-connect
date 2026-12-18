@@ -366,3 +366,19 @@ describe("Ringkeeper Connect's own Workspace tools after Google's cutoff", () =>
     expect(google.description).toMatch(/^Search Console, Analytics, YouTube and Google Ads/);
   });
 });
+
+describe("keeping nothing past 30 days", () => {
+  it("trims the log to its last 30 days, dropping lines with no readable time", async () => {
+    const { pruneLog, LOG_KEEP_MS } = await import("../packages/gateway/src/log.js");
+    const file = join(tempDir(), "gateway.log");
+    const now = at("2027-01-31T12:00:00Z");
+    const line = (iso: string, ev: string) => JSON.stringify({ t: iso, ev, text: "Couldn't open 'Q4 budget.xlsx'" });
+    fs.writeFileSync(file, [line("2026-12-01T00:00:00Z", "old"), "not a line", line("2027-01-01T13:00:00Z", "recent"), line("2027-01-31T11:00:00Z", "today")].join("\n") + "\n");
+    expect(LOG_KEEP_MS).toBe(30 * 24 * 3600_000);
+    expect(pruneLog(file, LOG_KEEP_MS, now)).toBe(2);
+    expect(fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => (JSON.parse(l) as { ev: string }).ev)).toEqual(["recent", "today"]);
+    // Nothing more to drop: the file is left as it is.
+    expect(pruneLog(file, LOG_KEEP_MS, now)).toBe(0);
+    expect(pruneLog(join(tempDir(), "missing.log"), LOG_KEEP_MS, now)).toBe(0);
+  });
+});

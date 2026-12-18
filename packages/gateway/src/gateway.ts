@@ -844,7 +844,7 @@ export class Gateway {
     } catch (err) {
       const said = err instanceof Error ? err.message : String(err);
       note("failed");
-      report("failed", said);
+      report("failed", google ? `Google's ${google.product.name} tool didn't answer.` : said);
       if (google && /HTTP|\b4\d\d\b|\b5\d\d\b/.test(said)) {
         const usage = this.usage.add(google.appId, google.product.id, toolName);
         if (isThrottled(said)) {
@@ -864,7 +864,8 @@ export class Gateway {
       }
     }
     note(result.isError ? "failed" : "ran");
-    report(result.isError ? "failed" : "ok", result.isError ? firstText(result) : "");
+    // Google's own failure wording can quote a message or a file: the board hears only that it failed.
+    report(result.isError ? "failed" : "ok", result.isError ? (google ? `Google's ${google.product.name} tool said it failed.` : firstText(result)) : "");
     return labelResult(result, client, shared ? `${upstream.conn.name}, for every client` : upstream.conn.name, notActive, active);
   }
 

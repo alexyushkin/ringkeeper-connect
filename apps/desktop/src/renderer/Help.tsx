@@ -95,6 +95,30 @@ export function Help(props: { hosts: HostView[]; onClose: () => void }) {
         </details>
 
         <details>
+          <summary>Google's rules for AI tools (from February 1, 2027)</summary>
+          <ul>
+            <li>
+              Google requires AI tools to reach Gmail, Drive, Calendar, Docs, Sheets, Slides, Chat and Tasks through Google's own tools. Add a tool
+              lists them by name, marked "Google's own tools". Ringkeeper Connect passes them through unchanged, and shows Google's own question
+              before anything is sent, shared or deleted. Search Console, Analytics, YouTube and Google Ads aren't part of this and work as before.
+            </li>
+            <li>
+              They sign in through a Google app of yours made for AI tools: in Google Cloud, create its client with{" "}
+              <strong>Use this client for an AI-powered agent</strong> ticked (an existing client can't be changed). <strong>Your own apps</strong>{" "}
+              has the steps and a tick box to mark the app.
+            </li>
+            <li>
+              <strong>Switch to Google's official connection</strong> on a Google account added before: it adds Google's own tools to the same
+              client with what the AI may do now, keeps Search Console, Analytics, YouTube and Google Ads on the original (or removes it if nothing is
+              left), and opens Google once to sign in. The old Gmail, Drive, Calendar, Sheets and Docs tools work until January 31, 2027.
+            </li>
+            <li>
+              Nothing from your clients' mail or files is kept: the app's log keeps 30 days at most.
+            </li>
+          </ul>
+        </details>
+
+        <details>
           <summary>One Google app per client</summary>
           <ul>
             <li>

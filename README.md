@@ -28,6 +28,23 @@ To add a client, click **Add client**, then **Add connection** and pick the serv
 
 Ringkeeper Connect updates itself.
 
+## Ready for Google's February 1, 2027 rules for AI tools
+
+**What changes.** From February 1, 2027, Google requires AI tools to reach Gmail, Drive, Calendar, Docs, Sheets, Slides, Chat and Tasks through Google's own tools. Tools that call Google's older programming interfaces directly get only Google's smallest free allowance.
+
+**What Ringkeeper Connect does.**
+- **Google's own tools, unchanged.** It connects to Google's own tools and passes them through unchanged: Google's names, Google's descriptions, and Google's own question before anything is sent, shared or deleted, which shows in Ringkeeper Connect's window.
+- **Today's count.** It counts each Google app's requests for the day and shows them on the tool, with a warning before Google's free daily allowance runs out.
+- **Plain refusals.** When Google says no for its limits, the AI is told in plain words when to try again.
+- **Nothing kept long.** Nothing from your clients' mail or files is kept: the app's own log keeps 30 days at most.
+
+**What you do.**
+1. Make a Google app for AI tools. Under **Your own apps**, add a Google app whose client was created with **"Use this client for an AI-powered agent"** ticked, and turn on the services the steps list. It's free.
+2. Switch existing Google accounts. On each client's Google account, click **Switch to Google's official connection**. It keeps the client and what the AI may do, and signs in once more. Until January 31, 2027 the old Gmail, Drive, Calendar, Sheets and Docs tools keep working.
+3. Give each busy client its own Google app. Google's free allowance is per app, so a client that uses a lot gets an app of its own (Help: **One Google app per client**).
+
+Search Console, Analytics, YouTube and Google Ads aren't part of Google's rules and work as before.
+
 ## Screenshots
 
 | Your clients | Adding a client's tools |
