@@ -133,7 +133,7 @@ describe("the Google account tool in the catalog", () => {
     };
     expect(validateCatalog(bad)).toEqual([
       "x/a: a program's sign-in needs a registered app",
-      "x/b: tick boxes are only for Ringkeeper Connect's own tools",
+      "x/b: tick boxes are only for Ringkeeper Connect's own tools, or a sign-in through the user's own app",
       "x/c: tick at least one access to begin with",
     ]);
   });

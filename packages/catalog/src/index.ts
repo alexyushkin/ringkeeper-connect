@@ -39,6 +39,11 @@ interface OptionBase {
   app?: RegisteredAppId;
   /** Sign in with Ringkeeper Connect's app-ID page, the newer sign-in method (the service takes no registrations from apps it hasn't approved). */
   appIdPage?: boolean;
+  /**
+   * Google's own tools for AI (its Workspace servers): only a Google app of the user's made for
+   * AI tools can sign in to them ("Use this client for an AI-powered agent" ticked in Google Cloud).
+   */
+  agentApp?: true;
   /** Permissions to ask for, space-separated (always, on top of any ticked below). */
   scope?: string;
   /** What the user can let the AI do, one tick box each; each adds its permissions to the sign-in. */
@@ -169,6 +174,7 @@ export function validateCatalog(c: Catalog): string[] {
       if (o.kind === "remote" && !o.url.includes("{{") && !o.url.startsWith("https://")) problems.push(`${s.id}/${o.id}: address must be https`);
       if (o.app && (o.auth !== "oauth" || !(REGISTERED_APPS as readonly string[]).includes(o.app))) problems.push(`${s.id}/${o.id}: registered app needs sign-in and a known app`);
       if (o.appIdPage && (o.kind !== "remote" || o.auth !== "oauth" || o.app)) problems.push(`${s.id}/${o.id}: the app-ID page is for a web sign-in without a registered app`);
+      if (o.agentApp && (o.kind !== "remote" || o.app !== "google")) problems.push(`${s.id}/${o.id}: an app made for AI tools is for Google's own web tools`);
       // A program can't register itself with a vendor: its sign-in is always through our app.
       if (o.kind === "local" && o.auth === "oauth" && !o.app) problems.push(`${s.id}/${o.id}: a program's sign-in needs a registered app`);
       if (o.access) {
@@ -179,7 +185,9 @@ export function validateCatalog(c: Catalog): string[] {
           if (!a.scope.trim() || !a.label.trim()) problems.push(`${s.id}/${o.id}: access "${a.id}" needs a label and a permission`);
         }
         if (!o.access.some((a) => a.default)) problems.push(`${s.id}/${o.id}: tick at least one access to begin with`);
-        if (o.kind !== "local" || o.command !== BUILTIN_COMMAND) problems.push(`${s.id}/${o.id}: tick boxes are only for Ringkeeper Connect's own tools`);
+        // On a web connection a tick box only adds permissions to its sign-in.
+        const signsIn = o.kind === "remote" && o.auth === "oauth" && !!o.app;
+        if (!signsIn && (o.kind !== "local" || o.command !== BUILTIN_COMMAND)) problems.push(`${s.id}/${o.id}: tick boxes are only for Ringkeeper Connect's own tools, or a sign-in through the user's own app`);
       }
       if (o.kind === "local" && o.command === BUILTIN_COMMAND && !o.args[0]) problems.push(`${s.id}/${o.id}: name the built-in service`);
       if (o.accounts && (o.kind !== "local" || o.command !== BUILTIN_COMMAND || o.auth || o.fields.length)) problems.push(`${s.id}/${o.id}: accounts are for Ringkeeper Connect's own tools, connected after adding (no sign-in or fields of its own)`);
@@ -283,6 +291,8 @@ export function buildConnection(serviceId: string, optionId: string, answers: Re
       if (v) url.searchParams.set(k, v);
     }
     const fields: FieldInput[] = Object.entries(option.headers ?? {}).map(([k, t]) => ({ name: k, value: fill(t, values), secret: usesSecret(t) }));
+    // Tick boxes on a web connection only choose what its sign-in asks for.
+    const scope = option.access ? scopeFor(option.scope, chosenAccess(option.access, access)) : option.scope;
     return {
       kind: "remote",
       name: connName,
@@ -290,7 +300,7 @@ export function buildConnection(serviceId: string, optionId: string, answers: Re
       fields,
       ...(option.auth ? { auth: option.auth } : {}),
       ...(option.app ? { oauthApp: option.app } : {}),
-      ...(option.scope ? { scope: option.scope } : {}),
+      ...(scope ? { scope } : {}),
     };
   }
   const fields: FieldInput[] = Object.entries(option.env ?? {}).map(([k, t]) => ({ name: k, value: fill(t, values), secret: usesSecret(t) }));

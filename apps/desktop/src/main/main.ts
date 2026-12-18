@@ -29,6 +29,7 @@ import {
   HandoverError,
   ringkeeperFolder,
   sendToRingkeeper,
+  GoogleUsage,
   type CopyPayload,
   type Cipher,
   type RegisteredApp,
@@ -130,6 +131,9 @@ function notify(title: string, body: string): void {
 async function start(): Promise<void> {
   const secrets = new SecretStore(files.secrets, cipher);
   store = new ClientStore(files.clients, secrets);
+  // Ringkeeper Connect's own Gmail, Drive, Calendar, Sheets and Docs tools: kept until Google's
+  // cutoff on a computer that used Ringkeeper Connect before; a new one starts with Google's own.
+  store.settleGoogleWorkspaceRest();
   const runtimes = bundledRuntimes({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appDir: join(__dirname, "..") });
   const oauthStore = secretOAuthStore(secrets);
   // The apps sign-ins go through: only the user's own, kept current by ownApps. There's no
@@ -228,6 +232,9 @@ async function start(): Promise<void> {
       activityCount++;
       scheduleRefresh();
     },
+    // Requests to Google's own tools today, per Google app and product: counts only.
+    googleUsage: new GoogleUsage(join(dataDir, "google-usage.json")),
+    appName: (appId) => ownApps.list().find((a) => a.id === appId)?.name,
     help: ({ question, host }) => {
       const s = appState();
       return helpAnswer({ question, host, clients: s.clients, everyClient: s.everyClient, statuses: s.statuses, hosts: s.hosts, version: s.version, update: s.update, packaged: s.packaged, settings: s.settings });
@@ -611,6 +618,9 @@ function registerIpc(): void {
     testKey: (serviceId: string, optionId: string, answers: Record<string, string>, existing?: { clientId: string; connectionId: string }) =>
       catalogActions.testKey(String(serviceId ?? ""), String(optionId ?? ""), answers ?? {}, existing ? { clientId: String(existing.clientId), connectionId: String(existing.connectionId) } : undefined),
     signIn: (clientId: string, connectionId: string) => catalogActions.signIn(clientId, connectionId),
+    switchToGoogleOwn: (clientId: string, connectionId: string, appId?: string) =>
+      catalogActions.switchToGoogleOwn(String(clientId), String(connectionId), typeof appId === "string" ? appId : undefined),
+    signInTogether: (clientId: string, connectionIds: string[]) => catalogActions.signInTogether(String(clientId), Array.isArray(connectionIds) ? connectionIds.map(String) : []),
     editBuiltIn: async (clientId: string, connectionId: string, name: string, access?: string[], keys?: Record<string, string>) => {
       const r = await catalogActions.editBuiltInChecked(String(clientId), String(connectionId), String(name ?? ""), Array.isArray(access) ? access.map(String) : undefined, keys && typeof keys === "object" ? keys : undefined);
       store.markChecked(String(clientId), String(connectionId));

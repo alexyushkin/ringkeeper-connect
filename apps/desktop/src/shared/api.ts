@@ -157,9 +157,26 @@ export const GOOGLE_APIS: Array<[label: string, id: string]> = [
   ["YouTube Analytics", "youtubeanalytics.googleapis.com"],
   ["Google Ads", "googleads.googleapis.com"],
 ];
+/**
+ * Google's own tools for AI (its Workspace servers): each needs its "for AI tools" service turned
+ * on in the Google Cloud project, as well as the product's own (Slides and Chat aren't above).
+ */
+export const GOOGLE_AGENT_APIS: Array<[label: string, id: string]> = [
+  ["Gmail for AI tools", "gmailmcp.googleapis.com"],
+  ["Drive for AI tools", "drivemcp.googleapis.com"],
+  ["Calendar for AI tools", "calendarmcp.googleapis.com"],
+  ["Docs for AI tools", "docsmcp.googleapis.com"],
+  ["Sheets for AI tools", "sheetsmcp.googleapis.com"],
+  ["Slides for AI tools", "slidesmcp.googleapis.com"],
+  ["Slides", "slides.googleapis.com"],
+  ["Chat for AI tools", "chatmcp.googleapis.com"],
+  ["Chat", "chat.googleapis.com"],
+  ["Tasks for AI tools", "tasksmcp.googleapis.com"],
+];
 export const GOOGLE_CONSOLE_LINKS = [
   `${GOOGLE_CONSOLE}/projectcreate`,
   ...GOOGLE_APIS.map(([, id]) => `${GOOGLE_CONSOLE}/apis/library/${id}`),
+  ...GOOGLE_AGENT_APIS.map(([, id]) => `${GOOGLE_CONSOLE}/apis/library/${id}`),
   `${GOOGLE_CONSOLE}/auth/branding`,
   `${GOOGLE_CONSOLE}/auth/audience`,
   `${GOOGLE_CONSOLE}/auth/scopes`,
@@ -208,6 +225,8 @@ export interface OwnAppView {
   tenant?: string;
   /** Meta: the Threads app ID, when the app's Threads side is set up (for Social). */
   threadsAppId?: string;
+  /** Google: made for AI tools, so it can sign in to Google's own tools (Gmail, Drive…). */
+  agent?: boolean;
   /** The tools that sign in through it, as "Acme > Google". */
   usedBy: string[];
 }
@@ -224,6 +243,8 @@ export interface OwnAppInput {
   /** Meta only, optional: the Threads app ID and secret (Social's Threads). An empty secret on an edit keeps the saved one; an empty ID removes Threads. */
   threadsAppId?: string;
   threadsAppSecret?: string;
+  /** Google only: "Use this client for an AI-powered agent" was ticked when it was made. Left out on an edit: keep it. */
+  agent?: boolean;
 }
 
 /** Checking for updates: what the window shows next to the version. */
@@ -329,6 +350,10 @@ export interface RingkeeperApi {
   signIn(clientId: string, connectionId: string): Promise<Result>;
   /** Rename one of Ringkeeper Connect's own tools, change what the AI may do with it, or paste a new key for it (checked first). */
   editBuiltIn(clientId: string, connectionId: string, name: string, access?: string[], keys?: Record<string, string>): Promise<Result<{ needsSignIn: boolean }>>;
+  /** "Switch to Google's official connection": Google's own tools for a Google account's Gmail, Drive, Calendar, Docs and Sheets. */
+  switchToGoogleOwn(clientId: string, connectionId: string, appId?: string): Promise<Result<{ connectionIds: string[]; kept: boolean }>>;
+  /** One Google sign-in for several of Google's own tools (after a switch). */
+  signInTogether(clientId: string, connectionIds: string[]): Promise<Result>;
   /**
    * "Test connection": checks a pasted key with its vendor (Meta Ads). For a tool already
    * added, pass it as `existing`; a key left empty is then the saved one.

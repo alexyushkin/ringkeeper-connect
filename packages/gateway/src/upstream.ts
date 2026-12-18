@@ -15,6 +15,7 @@ import { vendorName } from "./store/client-store.js";
 import { resolveLaunch, type BundledRuntimes } from "./runtimes.js";
 import type { Logger } from "./log.js";
 import { appOnlyHelper } from "./app-only.js";
+import { googleProduct } from "./google-workspace.js";
 import fs from "node:fs";
 import { isAbsolute, join } from "node:path";
 
@@ -254,9 +255,11 @@ export class Upstream {
     this.lastStartError = "";
     this.status = "starting";
     this.error = undefined;
-    // Only Ringkeeper Connect's own tools may ask the person to allow something.
+    // Only Ringkeeper Connect's own tools, and Google's own servers (which ask before sending,
+    // sharing or deleting), may ask the person to allow something.
     const builtin = this.conn.kind !== "remote" && this.conn.command === BUILTIN_TOOLS_COMMAND;
-    const approve = builtin ? this.env.approve : undefined;
+    const google = this.conn.kind === "remote" && !!googleProduct(this.conn.url);
+    const approve = builtin || google ? this.env.approve : undefined;
     const client = new Client({ name: "ringkeeper-connect", version: "0.1.0" }, { capabilities: approve ? { elicitation: { form: {} } } : {} });
     if (approve) {
       client.setRequestHandler(ElicitRequestSchema, async (req) => {
@@ -264,7 +267,7 @@ export class Upstream {
         this.log({ ev: "approval_asked", client: this.owner.id, conn: this.conn.id });
         const allowed = await approve({ clientName: this.owner.name, connectionName: this.conn.name, message }).catch(() => false);
         this.log({ ev: "approval_answered", client: this.owner.id, conn: this.conn.id, allowed });
-        return allowed ? { action: "accept", content: {} } : { action: "decline" };
+        return allowed ? { action: "accept", content: acceptedContent((req.params as { requestedSchema?: unknown }).requestedSchema) } : { action: "decline" };
       });
     }
     client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
@@ -398,4 +401,19 @@ export class Upstream {
     if (this.status === "stopped") this.status = "idle";
     this.log({ ev: "upstream_parked", client: this.owner.id, conn: this.conn.id });
   }
+}
+
+/**
+ * What "Allow" answers to a form that asks for approval: each field's own default, and yes for
+ * a yes-or-no field without one (the person said yes). Nothing is made up for other fields.
+ */
+export function acceptedContent(schema: unknown): Record<string, string | number | boolean> {
+  const props = (schema as { properties?: Record<string, { type?: string; default?: unknown }> } | undefined)?.properties ?? {};
+  const content: Record<string, string | number | boolean> = {};
+  for (const [key, spec] of Object.entries(props)) {
+    const d = spec?.default;
+    if (typeof d === "string" || typeof d === "number" || typeof d === "boolean") content[key] = d;
+    else if (spec?.type === "boolean") content[key] = true;
+  }
+  return content;
 }

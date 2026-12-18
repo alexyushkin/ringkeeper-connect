@@ -16,13 +16,18 @@ describe("the catalog data", () => {
         "calendly", "calcom", "tavily", "apify", "elevenlabs", "twilio",
         "sentry", "cloudflare", "posthog", "attio", "freshbooks", "zoho-books", "odoo", "sanity", "contentful", "strapi", "payload",
         "mollie", "paddle", "gocardless", "meta_ads", "pipeboard", "google", "microsoft",
+        "google_gmail", "google_drive", "google_calendar", "google_docs", "google_sheets", "google_slides", "google_chat", "google_tasks",
         "tiktok_ads", "ahrefs", "semrush", "brevo", "kit", "mailerlite", "buffer", "intercom", "typeform", "jotform", "tally", "fireflies",
         "hootsuite", "metricool", "customerio", "similarweb", "dataforseo", "instantly", "lemlist", "hunter", "granola", "otter", "todoist", "vapi",
         "vercel", "hubspot", "asana", "namecheap", "social", "email_imap",
       ].sort(),
     );
     // Google and Microsoft only as our own tools, signed in through our own apps: no servers of theirs.
-    for (const s of catalog.services) for (const o of s.options) if (JSON.stringify(o).match(/google/i)) expect(o, `${s.id}/${o.id}`).toMatchObject({ kind: "local", command: "ringkeeper-tools", app: "google" });
+    // Google: the user's own Google app, for Connect's own tools or Google's own (made for AI tools).
+    for (const s of catalog.services)
+      for (const o of s.options)
+        if (JSON.stringify(o).match(/google/i))
+          expect(o, `${s.id}/${o.id}`).toMatchObject(o.kind === "remote" ? { url: expect.stringMatching(/^https:\/\/[a-z]+mcp\.googleapis\.com\/mcp\/v1$/), app: "google", agentApp: true, auth: "oauth" } : { kind: "local", command: "ringkeeper-tools", app: "google" });
     for (const s of catalog.services) for (const o of s.options) if (JSON.stringify(o).match(/microsoft|graph\.|outlook|onedrive|sharepoint/i)) expect(o, `${s.id}/${o.id}`).toMatchObject({ kind: "local", command: "ringkeeper-tools", app: "microsoft" });
   });
 

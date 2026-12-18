@@ -299,6 +299,359 @@
       ]
     },
     {
+      "id": "google_gmail",
+      "name": "Gmail",
+      "group": "Work and projects",
+      "description": "Google's own Gmail tools for one of the client's Google accounts: search and read mail, drafts, labels, and sending when you allow it.",
+      "beta": true,
+      "tags": [
+        "Google's own tools"
+      ],
+      "notes": [
+        "It signs in through a Google app of your own made for AI tools (Your own apps has the steps, and it's free). Google requires AI tools to use its own tools for this from February 1, 2027.",
+        "Google's tools are passed through unchanged: their names, what they say, and Google's own questions before sending, sharing or deleting, which Ringkeeper Connect shows you."
+      ],
+      "options": [
+        {
+          "id": "signin",
+          "label": "Sign in with Google",
+          "recommended": true,
+          "kind": "remote",
+          "url": "https://gmailmcp.googleapis.com/mcp/v1",
+          "auth": "oauth",
+          "app": "google",
+          "agentApp": true,
+          "scope": "openid email",
+          "fields": [],
+          "access": [
+            {
+              "id": "mail_read",
+              "label": "Read mail",
+              "scope": "https://www.googleapis.com/auth/gmail.readonly",
+              "default": true
+            },
+            {
+              "id": "mail_drafts",
+              "label": "Write drafts",
+              "scope": "https://www.googleapis.com/auth/gmail.compose",
+              "default": true,
+              "note": "Google's tools can also send with this: Google asks you in Ringkeeper Connect before each email goes out."
+            },
+            {
+              "id": "mail_send",
+              "label": "Send and reply",
+              "scope": "https://www.googleapis.com/auth/gmail.send"
+            },
+            {
+              "id": "mail_organize",
+              "label": "Labels, spam, trash and forwarding",
+              "scope": "https://www.googleapis.com/auth/gmail.modify"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "google_drive",
+      "name": "Google Drive",
+      "group": "Work and projects",
+      "description": "Google's own Drive tools for one of the client's Google accounts: find, read and create files, and share them when you allow it.",
+      "beta": true,
+      "tags": [
+        "Google's own tools"
+      ],
+      "notes": [
+        "It signs in through a Google app of your own made for AI tools (Your own apps has the steps, and it's free). Google requires AI tools to use its own tools for this from February 1, 2027.",
+        "Google's tools are passed through unchanged: their names, what they say, and Google's own questions before sending, sharing or deleting, which Ringkeeper Connect shows you."
+      ],
+      "options": [
+        {
+          "id": "signin",
+          "label": "Sign in with Google",
+          "recommended": true,
+          "kind": "remote",
+          "url": "https://drivemcp.googleapis.com/mcp/v1",
+          "auth": "oauth",
+          "app": "google",
+          "agentApp": true,
+          "scope": "openid email",
+          "fields": [],
+          "access": [
+            {
+              "id": "drive_files",
+              "label": "Files it creates or is given",
+              "scope": "https://www.googleapis.com/auth/drive.file",
+              "default": true
+            },
+            {
+              "id": "drive_read_all",
+              "label": "Read all files",
+              "scope": "https://www.googleapis.com/auth/drive.readonly",
+              "note": "Google warns more strongly about this one."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "google_calendar",
+      "name": "Google Calendar",
+      "group": "Work and projects",
+      "description": "Google's own Calendar tools for one of the client's Google accounts: events, free time, and new events when you allow it.",
+      "beta": true,
+      "tags": [
+        "Google's own tools"
+      ],
+      "notes": [
+        "It signs in through a Google app of your own made for AI tools (Your own apps has the steps, and it's free). Google requires AI tools to use its own tools for this from February 1, 2027.",
+        "Google's tools are passed through unchanged: their names, what they say, and Google's own questions before sending, sharing or deleting, which Ringkeeper Connect shows you."
+      ],
+      "options": [
+        {
+          "id": "signin",
+          "label": "Sign in with Google",
+          "recommended": true,
+          "kind": "remote",
+          "url": "https://calendarmcp.googleapis.com/mcp/v1",
+          "auth": "oauth",
+          "app": "google",
+          "agentApp": true,
+          "scope": "openid email",
+          "fields": [],
+          "access": [
+            {
+              "id": "calendar_read",
+              "label": "Read calendars, events and free time",
+              "scope": "https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.freebusy https://www.googleapis.com/auth/calendar.events.readonly",
+              "default": true
+            },
+            {
+              "id": "calendar_write",
+              "label": "Add and change events",
+              "scope": "https://www.googleapis.com/auth/calendar.events"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "google_docs",
+      "name": "Google Docs",
+      "group": "Work and projects",
+      "description": "Google's own Docs tools for one of the client's Google accounts: read and edit documents.",
+      "beta": true,
+      "tags": [
+        "Google's own tools"
+      ],
+      "notes": [
+        "It signs in through a Google app of your own made for AI tools (Your own apps has the steps, and it's free). Google requires AI tools to use its own tools for this from February 1, 2027.",
+        "A new document is made with Google Drive's tools: add Google Drive too.",
+        "Google's tools are passed through unchanged: their names, what they say, and Google's own questions before sending, sharing or deleting, which Ringkeeper Connect shows you."
+      ],
+      "options": [
+        {
+          "id": "signin",
+          "label": "Sign in with Google",
+          "recommended": true,
+          "kind": "remote",
+          "url": "https://docsmcp.googleapis.com/mcp/v1",
+          "auth": "oauth",
+          "app": "google",
+          "agentApp": true,
+          "scope": "openid email",
+          "fields": [],
+          "access": [
+            {
+              "id": "docs_read",
+              "label": "Read documents",
+              "scope": "https://www.googleapis.com/auth/documents.readonly",
+              "default": true
+            },
+            {
+              "id": "docs_write",
+              "label": "Edit documents",
+              "scope": "https://www.googleapis.com/auth/documents"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "google_sheets",
+      "name": "Google Sheets",
+      "group": "Work and projects",
+      "description": "Google's own Sheets tools for one of the client's Google accounts: read and change spreadsheets.",
+      "beta": true,
+      "tags": [
+        "Google's own tools"
+      ],
+      "notes": [
+        "It signs in through a Google app of your own made for AI tools (Your own apps has the steps, and it's free). Google requires AI tools to use its own tools for this from February 1, 2027.",
+        "Google's tools are passed through unchanged: their names, what they say, and Google's own questions before sending, sharing or deleting, which Ringkeeper Connect shows you."
+      ],
+      "options": [
+        {
+          "id": "signin",
+          "label": "Sign in with Google",
+          "recommended": true,
+          "kind": "remote",
+          "url": "https://sheetsmcp.googleapis.com/mcp/v1",
+          "auth": "oauth",
+          "app": "google",
+          "agentApp": true,
+          "scope": "openid email",
+          "fields": [],
+          "access": [
+            {
+              "id": "sheets_read",
+              "label": "Read spreadsheets",
+              "scope": "https://www.googleapis.com/auth/spreadsheets.readonly",
+              "default": true
+            },
+            {
+              "id": "sheets_write",
+              "label": "Change spreadsheets",
+              "scope": "https://www.googleapis.com/auth/spreadsheets"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "google_slides",
+      "name": "Google Slides",
+      "group": "Work and projects",
+      "description": "Google's own Slides tools for one of the client's Google accounts: read and change presentations.",
+      "beta": true,
+      "tags": [
+        "Google's own tools"
+      ],
+      "notes": [
+        "It signs in through a Google app of your own made for AI tools (Your own apps has the steps, and it's free). Google requires AI tools to use its own tools for this from February 1, 2027.",
+        "Google's tools are passed through unchanged: their names, what they say, and Google's own questions before sending, sharing or deleting, which Ringkeeper Connect shows you."
+      ],
+      "options": [
+        {
+          "id": "signin",
+          "label": "Sign in with Google",
+          "recommended": true,
+          "kind": "remote",
+          "url": "https://slidesmcp.googleapis.com/mcp/v1",
+          "auth": "oauth",
+          "app": "google",
+          "agentApp": true,
+          "scope": "openid email",
+          "fields": [],
+          "access": [
+            {
+              "id": "slides_read",
+              "label": "Read presentations",
+              "scope": "https://www.googleapis.com/auth/presentations.readonly",
+              "default": true
+            },
+            {
+              "id": "slides_write",
+              "label": "Change presentations",
+              "scope": "https://www.googleapis.com/auth/presentations"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "google_chat",
+      "name": "Google Chat",
+      "group": "Work and projects",
+      "description": "Google's own Chat tools for one of the client's Google Workspace accounts: read spaces and messages, and send when you allow it.",
+      "beta": true,
+      "tags": [
+        "Google's own tools"
+      ],
+      "notes": [
+        "It signs in through a Google app of your own made for AI tools (Your own apps has the steps, and it's free). Google requires AI tools to use its own tools for this from February 1, 2027.",
+        "Sending needs a Chat app set up in the same Google Cloud project; Google's steps say how.",
+        "Google's tools are passed through unchanged: their names, what they say, and Google's own questions before sending, sharing or deleting, which Ringkeeper Connect shows you."
+      ],
+      "options": [
+        {
+          "id": "signin",
+          "label": "Sign in with Google",
+          "recommended": true,
+          "kind": "remote",
+          "url": "https://chatmcp.googleapis.com/mcp/v1",
+          "auth": "oauth",
+          "app": "google",
+          "agentApp": true,
+          "scope": "openid email",
+          "fields": [],
+          "access": [
+            {
+              "id": "chat_read",
+              "label": "Read spaces and messages",
+              "scope": "https://www.googleapis.com/auth/chat.spaces.readonly https://www.googleapis.com/auth/chat.memberships.readonly https://www.googleapis.com/auth/chat.messages.readonly",
+              "default": true
+            },
+            {
+              "id": "chat_send",
+              "label": "Send messages and reactions",
+              "scope": "https://www.googleapis.com/auth/chat.messages.create https://www.googleapis.com/auth/chat.messages.reactions.create"
+            },
+            {
+              "id": "chat_manage",
+              "label": "Start conversations and change members",
+              "scope": "https://www.googleapis.com/auth/chat.spaces.create https://www.googleapis.com/auth/chat.memberships"
+            },
+            {
+              "id": "chat_settings",
+              "label": "Mark as read, and notification settings",
+              "scope": "https://www.googleapis.com/auth/chat.users.readstate https://www.googleapis.com/auth/chat.users.spacesettings"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "google_tasks",
+      "name": "Google Tasks",
+      "group": "Work and projects",
+      "description": "Google's own Tasks tools for one of the client's Google accounts: task lists and tasks.",
+      "beta": true,
+      "tags": [
+        "Google's own tools"
+      ],
+      "notes": [
+        "It signs in through a Google app of your own made for AI tools (Your own apps has the steps, and it's free). Google requires AI tools to use its own tools for this from February 1, 2027.",
+        "Google's tools are passed through unchanged: their names, what they say, and Google's own questions before sending, sharing or deleting, which Ringkeeper Connect shows you."
+      ],
+      "options": [
+        {
+          "id": "signin",
+          "label": "Sign in with Google",
+          "recommended": true,
+          "kind": "remote",
+          "url": "https://tasksmcp.googleapis.com/mcp/v1",
+          "auth": "oauth",
+          "app": "google",
+          "agentApp": true,
+          "scope": "openid email",
+          "fields": [],
+          "access": [
+            {
+              "id": "tasks_read",
+              "label": "Read tasks",
+              "scope": "https://www.googleapis.com/auth/tasks.readonly",
+              "default": true
+            },
+            {
+              "id": "tasks_write",
+              "label": "Add, change and complete tasks",
+              "scope": "https://www.googleapis.com/auth/tasks"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "microsoft",
       "name": "Microsoft 365",
       "group": "Work and projects",

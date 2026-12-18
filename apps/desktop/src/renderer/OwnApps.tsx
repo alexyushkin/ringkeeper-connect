@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   ASANA_MY_APPS,
   ENTRA_APP_REGISTRATIONS,
+  GOOGLE_AGENT_APIS,
   GOOGLE_APIS,
   GOOGLE_CONSOLE,
   HUBSPOT_MCP_DOCS,
@@ -53,7 +54,8 @@ export function OwnApps(props: { run: Run; onDone: () => void; doneLabel?: strin
       .then((r) => {
         if (!r.ok) return;
         const of = (id: string) => (r.value.find((s) => s.id === id)?.options[0]?.access ?? []).flatMap((a) => a.scope.split(/\s+/));
-        const google = of("google");
+        // Connect's own Google tools, and Google's own (Gmail, Drive…: services named google_…).
+        const google = [...of("google"), ...r.value.filter((s) => s.id.startsWith("google_")).flatMap((s) => of(s.id))];
         const microsoft = of("microsoft");
         // Meta Ads' sign-in and Social's: their fixed permissions and each tick box's (Threads' go in its own use case).
         const signin = r.value.find((s) => s.id === "meta_ads")?.options.find((o) => o.app === "meta");
@@ -153,6 +155,9 @@ export function OwnApps(props: { run: Run; onDone: () => void; doneLabel?: strin
                           {a.clientId}
                           {a.tenant && a.tenant !== "common" ? ` (directory ${a.tenant})` : ""}
                         </div>
+                        {a.vendor === "google" && (
+                          <div className="hint">{a.agent ? "Made for AI tools: Google's own tools can sign in through it" : "Not made for AI tools: Google's own tools (Gmail, Drive…) can't sign in through it"}</div>
+                        )}
                         <div className="hint">{a.usedBy.length ? `Used by ${a.usedBy.join(", ")}` : "Not used by any tool yet"}</div>
                       </div>
                       <div className="own-app-actions">
@@ -201,6 +206,8 @@ function AppForm(props: { vendor: Vendor; app?: OwnAppView; scopes: string[]; th
   // Meta only, optional: the Threads side of the same app (Social's Threads).
   const [threadsId, setThreadsId] = useState(editing?.threadsAppId ?? "");
   const [threadsSecret, setThreadsSecret] = useState("");
+  const google = props.vendor === "google";
+  const [agent, setAgent] = useState(editing ? !!editing.agent : true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inUse = !!editing?.usedBy.length;
@@ -211,7 +218,7 @@ function AppForm(props: { vendor: Vendor; app?: OwnAppView; scopes: string[]; th
     setError(null);
     const input = microsoft
       ? { vendor: props.vendor, name, clientId, tenant }
-      : { vendor: props.vendor, name, clientId, clientSecret: secret, ...(meta ? { threadsAppId: threadsId, threadsAppSecret: threadsSecret } : {}) };
+      : { vendor: props.vendor, name, clientId, clientSecret: secret, ...(meta ? { threadsAppId: threadsId, threadsAppSecret: threadsSecret } : {}), ...(google ? { agent } : {}) };
     const r = editing ? await api().updateOwnApp(editing.id, input) : await api().addOwnApp(input);
     setBusy(false);
     if (r.ok) props.onDone();
@@ -271,6 +278,21 @@ function AppForm(props: { vendor: Vendor; app?: OwnAppView; scopes: string[]; th
             {mcp ? `${label} has no way to check them before a sign-in: the first sign-in does.` : `Ringkeeper Connect checks both with ${label} before saving.`}
           </span>
         </label>
+      )}
+      {google && (
+        <fieldset className="choice access">
+          <legend>Made for AI tools?</legend>
+          <label>
+            <input type="checkbox" checked={agent} onChange={(e) => setAgent(e.target.checked)} />
+            <span>
+              "Use this client for an AI-powered agent" was ticked when this client was created
+              <span className="hint">
+                Google's own tools (Gmail, Drive, Calendar, Docs, Sheets, Slides, Chat, Tasks) only accept a client made that way. Google can't change an existing client: create a
+                new one with it ticked.
+              </span>
+            </span>
+          </label>
+        </fieldset>
       )}
       {meta && (
         <fieldset className="choice fields">
@@ -357,6 +379,16 @@ function GoogleSteps(props: { scopes: string[]; run: Run }) {
           .
         </li>
         <li>
+          For Google's own tools (Gmail, Drive and the rest, signed in through this app), also turn on:{" "}
+          {GOOGLE_AGENT_APIS.map(([label, id], i) => (
+            <span key={id}>
+              {i ? ", " : ""}
+              <Link path={`/apis/library/${id}`}>{label}</Link>
+            </span>
+          ))}
+          .
+        </li>
+        <li>
           Open <Link path="/auth/branding">Branding</Link> and click Get started: an app name (your agency's) and your email as support email. Audience:{" "}
           <strong>Internal</strong> when the accounts you'll connect are all in one company's Google Workspace (make the project while signed in to that Workspace), or{" "}
           <strong>External</strong> for personal Gmail accounts. Then your email as contact, agree, Create.
@@ -370,7 +402,8 @@ function GoogleSteps(props: { scopes: string[]; run: Run }) {
           <Scopes scopes={props.scopes} />
         </li>
         <li>
-          Open <Link path="/auth/clients">Clients</Link>, Create client: Application type <strong>Desktop app</strong>, any name, Create. Copy the Client ID and the Client secret.
+          Open <Link path="/auth/clients">Clients</Link>, Create client: Application type <strong>Desktop app</strong>, any name, and tick{" "}
+          <strong>Use this client for an AI-powered agent</strong> (Google's own tools need it, and it can't be ticked later). Create. Copy the Client ID and the Client secret.
         </li>
         <li>Paste both below.</li>
       </ol>
