@@ -72,4 +72,4 @@ What's written to disk:
 
 Google's approval questions are shown in the window and not kept. The user's own Ringkeeper Board hears that a Google tool failed, never Google's own wording.
 
-An agency should give each busy client its own Google app, since each project has its own allowance. That's the "One Google app per client" help page.
+When a Google app's allowance runs short, the answer is Google's paid tier for that app's project, never more apps or projects: Google's terms don't allow working around its limits. Past the number of accounts an unverified app can sign in, the answer is Google's verification of the app. A client can have a Google app of their own only for their own reasons: their Workspace admin trusts only their own app, they want their name on the sign-in, or their data should stay in their project. That's the "Your Google app, or your client's" help page.

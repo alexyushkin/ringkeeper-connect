@@ -103,9 +103,11 @@ export interface Settings {
   toolFeedback?: Record<string, "worked" | "problem" | "skipped">;
   /**
    * The user's own registered apps (a Google app in their own Google Cloud project, or a
-   * Microsoft app in their own Entra directory), for agencies past the 100 accounts Google
-   * allows our app, a client whose IT admin only trusts their own apps, or their own name on
-   * the sign-in. A Google app's secret is kept encrypted with the keys (ownAppSecretKey), not here.
+   * Microsoft app in their own Entra directory): Ringkeeper Connect has none of its own. A
+   * client may have one of theirs for their own reasons (their IT admin only trusts their own
+   * apps, their name on the sign-in, their data in their own project), never to get more of a
+   * vendor's quota or accounts. A Google app's secret is kept encrypted with the keys
+   * (ownAppSecretKey), not here.
    */
   ownApps?: OwnAppRecord[];
   /** The user's own Ringkeeper Board, for clients set to "Only what I approve on my board". Its check key is kept encrypted (BOARD_KEY). */

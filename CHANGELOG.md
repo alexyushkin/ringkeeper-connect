@@ -4,6 +4,17 @@ What's new in each version of Ringkeeper Connect, in plain words. A release's pa
 shows its section under "What's new". Versions before 0.2.0-beta.16 are described on their
 [release pages](https://github.com/alexyushkin/ringkeeper-connect/releases).
 
+## 0.2.27
+
+- **Corrected advice about Google's limits.** 0.2.26 suggested giving busy clients a Google app
+  of their own to get more of Google's daily allowance. Google's terms don't allow working around
+  its limits that way, so Ringkeeper Connect no longer suggests it. When a Google app's
+  allowance runs short, turn on Google's paid tier for that app; past the number of accounts an
+  unverified app can sign in, apply for Google's verification. A client can still have a Google
+  app of their own for their own reasons: their admin only trusts their own app, they want their
+  name on the sign-in, or their data should stay in their own project. Help's page is now "Your
+  Google app, or your client's", and the warning at 80% points to Google's paid tier.
+
 ## 0.2.26
 
 - **Google's own tools for Gmail, Drive, Calendar, Docs, Sheets, Slides, Chat and Tasks.** From
