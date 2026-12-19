@@ -4,7 +4,7 @@ What's new in each version of Ringkeeper Connect, in plain words. A release's pa
 shows its section under "What's new". Versions before 0.2.0-beta.16 are described on their
 [release pages](https://github.com/alexyushkin/ringkeeper-connect/releases).
 
-## Next
+## 0.2.28
 
 - **Never run these.** "More… > Never run these" on a tool lists actions that never run: not in
   any of the four settings for what the AI may do, not with an approval on your Ringkeeper
