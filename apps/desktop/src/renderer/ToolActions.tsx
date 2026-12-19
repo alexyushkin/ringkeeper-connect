@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { EVERY_CLIENT_ID, type ActionInfo, type ClientView, type ConnectionView, type Result } from "../shared/api";
 import { matchesWords } from "./search";
 import { sameToolIn } from "./tool-actions-text";
+import { blockedBy, cleanNeverList, looksDestructive, neverEntryProblem, splitNeverList, suggestsDestructive } from "./never-text";
 
 export { actionsNote, sameToolIn } from "./tool-actions-text";
 
@@ -140,6 +141,145 @@ export function ActionsDialog(props: { client: ClientView; conn: ConnectionView;
           Cancel
         </button>
         <button type="button" className="primary" disabled={busy || (mode === "chosen" && chosen.size === 0)} onClick={() => void save()}>
+          Save
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * "Never run these": the tool's actions that never run, whatever the client allows, whatever is
+ * approved on the board and whatever a chat says. Only changed here.
+ */
+export function NeverDialog(props: { client: ClientView; conn: ConnectionView; onClose: () => void; run: Run }) {
+  const { client, conn } = props;
+  const owner = client.id === EVERY_CLIENT_ID ? `${conn.name} (for every client)` : `${client.name}'s ${conn.name}`;
+  const saved = splitNeverList(conn.never);
+  const [actions, setActions] = useState<ActionInfo[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [ticked, setTicked] = useState<Set<string>>(new Set(saved.names));
+  const [patterns, setPatterns] = useState(saved.patterns.join("\n"));
+  const [query, setQuery] = useState("");
+  const [busy, setBusy] = useState(false);
+  const suggest = suggestsDestructive(conn);
+
+  useEffect(() => {
+    let stale = false;
+    void api.connectionActions(client.id, conn.id).then((r) => {
+      if (stale) return;
+      if (r.ok) setActions(r.value);
+      else setLoadError(r.error);
+    });
+    return () => {
+      stale = true;
+    };
+  }, [client.id, conn.id]);
+
+  // Saved names the tool doesn't offer now stay on the list, shown with the rest.
+  const names = useMemo(() => {
+    const offered = (actions ?? []).map((a) => a.name);
+    const extra = saved.names.filter((n) => !offered.some((o) => o.toLowerCase() === n.toLowerCase()));
+    const all = [...offered, ...extra];
+    // On a production tool, the ones that look destructive come first, as suggestions.
+    return suggest ? [...all.filter(looksDestructive), ...all.filter((n) => !looksDestructive(n))] : all;
+  }, [actions, conn.never, suggest]);
+  const shown = names.filter((n) => matchesWords(`${n} ${actions?.find((a) => a.name === n)?.description ?? ""}`, query.trim()));
+  const lines = patterns.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const problem = lines.map((l) => (l.includes("*") ? neverEntryProblem(l) : `"${l}" has no *. Tick it in the list above instead, or add a *.`)).find(Boolean) ?? null;
+  const patternBlocks = problem ? [] : blockedBy(lines, names);
+
+  const toggle = (n: string, on: boolean) =>
+    setTicked((t) => {
+      const next = new Set(t);
+      if (on) next.add(n);
+      else next.delete(n);
+      return next;
+    });
+
+  async function save() {
+    let list: string[];
+    try {
+      list = cleanNeverList([...ticked, ...lines], conn.id);
+    } catch {
+      return;
+    }
+    setBusy(true);
+    const done = await props.run(api.setConnectionNever(client.id, conn.id, list));
+    setBusy(false);
+    if (done) props.onClose();
+  }
+
+  return (
+    <Modal title={`Never run these: ${owner}`} onClose={props.onClose} wide>
+      <p className="muted small">
+        What's ticked here never runs, whatever {client.id === EVERY_CLIENT_ID ? "a client" : client.name} is set to, whatever is approved on your board,
+        and whatever a chat says. Only you can change this list, here in Ringkeeper Connect. Changes count from the next thing an AI app asks for.
+      </p>
+      {loadError && (
+        <div className="notice warn small" role="alert">
+          {loadError} Its actions show here once it works; patterns below work now.
+        </div>
+      )}
+      {!actions && !loadError && <p className="muted small">Starting {conn.name} to see its actions…</p>}
+      {suggest && actions && names.some(looksDestructive) && (
+        <p className="muted small">
+          {conn.name} is marked as production, so actions that look like they delete, drop, destroy, purge, truncate or remove are listed first.
+          None is ticked until you tick it.
+        </p>
+      )}
+      {names.length > 0 && (
+        <div className="action-picker">
+          <div className="action-picker-bar">
+            <input type="search" placeholder="Search actions" aria-label="Search actions" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <button type="button" className="link" onClick={() => setTicked(new Set())}>
+              Untick all
+            </button>
+          </div>
+          <ul className="action-list">
+            {shown.map((n) => {
+              const info = actions?.find((a) => a.name === n);
+              return (
+                <li key={n}>
+                  <label>
+                    <input type="checkbox" checked={ticked.has(n)} onChange={(e) => toggle(n, e.target.checked)} />
+                    <span className="action-text">
+                      <span className="action-name">{n}</span>
+                      {info && <span className={`action-kind ${info.kind}`}>{KIND_WORDS[info.kind]}</span>}
+                      {suggest && looksDestructive(n) && <span className="action-kind delete">suggested</span>}
+                      {!info && actions && <span className="muted small"> not offered by {conn.name} now</span>}
+                      {info?.description && <span className="muted small action-desc">{info.description}</span>}
+                    </span>
+                  </label>
+                </li>
+              );
+            })}
+            {shown.length === 0 && <li className="muted small">No action matches "{query}".</li>}
+          </ul>
+        </div>
+      )}
+      <label className="field">
+        <span>Patterns, one per line, with one * (for example delete_* or *_drop)</span>
+        <textarea rows={3} value={patterns} spellCheck={false} onChange={(e) => setPatterns(e.target.value)} placeholder="delete_*" />
+      </label>
+      {problem ? (
+        <div className="notice warn small" role="alert">
+          {problem}
+        </div>
+      ) : (
+        lines.length > 0 &&
+        names.length > 0 && (
+          <p className="muted small">
+            {patternBlocks.length ? `These patterns block ${patternBlocks.length === 1 ? "1 action" : `${patternBlocks.length} actions`} now: ${patternBlocks.slice(0, 8).join(", ")}${patternBlocks.length > 8 ? "…" : ""}.` : "These patterns don't match any action now. They'll block any that come later."}
+          </p>
+        )
+      )}
+      <p className="muted small">{ticked.size + lines.length === 0 ? "Nothing on the list: every action runs as this client allows." : `${ticked.size} ticked, ${lines.length} ${lines.length === 1 ? "pattern" : "patterns"}.`}</p>
+      <div className="modal-actions">
+        <button type="button" onClick={props.onClose}>
+          Cancel
+        </button>
+        <button type="button" className="primary" disabled={busy || !!problem} onClick={() => void save()}>
           Save
         </button>
       </div>

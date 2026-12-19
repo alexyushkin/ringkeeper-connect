@@ -78,6 +78,18 @@ export function Help(props: { hosts: HostView[]; onClose: () => void }) {
               its keys but stops offering it.
             </li>
             <li>
+              <strong>More… &gt; Never run these</strong> on a tool lists actions that never run: not in any of the four settings for what the AI
+              may do, not with an approval on your board, and not however a chat asks. Tick them, or type patterns with one * (delete_* blocks
+              delete_record, not undelete_record). On a production tool, actions that look like they delete, drop, destroy, purge, truncate or
+              remove are listed first as suggestions; none is ticked until you tick it. Only you can change the list, here; a change counts from
+              the next thing an AI app asks for. "What AI apps did" shows a blocked action as "Not run: on the never list".
+            </li>
+            <li>
+              Ringkeeper Connect keeps an encrypted copy of each client's setting for what the AI may do, and of each tool's environment and
+              never list. If something on this computer changes them in Ringkeeper Connect's files, the copy wins: the change is put back and
+              the tool shows under Needs attention. A tool added to those files by something else stays off until you turn it on.
+            </li>
+            <li>
               After the first sign-in to a tool, "Did it work?" asks how it went. Either answer opens an email you read and choose to send:
               nothing is sent by itself, and your client's name and keys aren't in it.
             </li>

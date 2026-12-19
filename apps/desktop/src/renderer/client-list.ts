@@ -4,6 +4,7 @@
 import { keyExpiryWarning, signInEndWarning } from "../shared/key-expiry";
 import type { ClientView, ConnectionStatus, ConnectionView } from "../shared/api";
 import { CLIENT_SEARCH_FROM, matchesWords } from "./search";
+import { outsideNote } from "./never-text";
 
 /** "Recent" shows once the list is long enough to search, with this many clients. */
 export const RECENT_COUNT = 5;
@@ -44,8 +45,8 @@ export interface Attention {
   client: ClientView;
   conn: ConnectionView;
   problem: string;
-  /** What fixes it: Edit (a key, a setting), Sign in, or checking a tool copied from another client. */
-  fix: "edit" | "signin" | "check";
+  /** What fixes it: Edit (a key, a setting), Sign in, checking a tool copied from another client, or one changed outside the app. */
+  fix: "edit" | "signin" | "check" | "outside";
 }
 
 /** Whose account a sign-in or key is, in a sentence: "Acme's", or "your" for the tools every client gets. */
@@ -66,6 +67,12 @@ export function needsAttention(clients: ClientView[], every: ClientView | undefi
   const out: Attention[] = [];
   for (const client of [...clients.filter((c) => !c.archived), ...(every ? [every] : [])]) {
     for (const conn of client.connections) {
+      // Changed outside the app (put back, or held off until checked): shown even when it's off.
+      const outside = outsideNote(conn);
+      if (outside) {
+        out.push({ client, conn, problem: outside, fix: "outside" });
+        continue;
+      }
       if (conn.off) continue;
       const s = statuses.find((x) => x.clientId === client.id && x.connectionId === conn.id);
       const expiring = keyExpiryWarning(conn, now);

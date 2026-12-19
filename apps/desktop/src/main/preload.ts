@@ -32,6 +32,8 @@ const api: RingkeeperApi = {
   connectionActions: call("connectionActions") as RingkeeperApi["connectionActions"],
   setConnectionActions: call("setConnectionActions") as RingkeeperApi["setConnectionActions"],
   setConnectionOff: call("setConnectionOff") as RingkeeperApi["setConnectionOff"],
+  setConnectionNever: call("setConnectionNever") as RingkeeperApi["setConnectionNever"],
+  acceptOutsideChange: call("acceptOutsideChange") as RingkeeperApi["acceptOutsideChange"],
   setConnectionEnvironment: call("setConnectionEnvironment") as RingkeeperApi["setConnectionEnvironment"],
   boardSettings: call("boardSettings") as RingkeeperApi["boardSettings"],
   setBoard: call("setBoard") as RingkeeperApi["setBoard"],

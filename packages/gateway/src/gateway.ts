@@ -29,6 +29,7 @@ import { nullLogger, type Logger } from "./log.js";
 import { DEFAULT_GUARD, actionKind, knownRead, offersAction, type ActionKind, type Activity } from "./guard.js";
 import { BOARD_CHECK_MS, askBoard, reportToBoard } from "./board.js";
 import { chooseClient, resultLabel } from "./which-client.js";
+import { neverMessage, onNeverList } from "./never.js";
 import { GoogleUsage, googleProduct, googleToolLabel, isThrottled, throttleNotice, type UsageToday } from "./google-workspace.js";
 import {
   META_CALL_TOOL,
@@ -43,6 +44,9 @@ import {
 } from "./meta-tools.js";
 
 export const CLIENT_ARG = "ringkeeper_client";
+
+/** Defined (as true) only by the release build of the desktop app. */
+declare const __RINGKEEPER_RELEASE__: boolean | undefined;
 
 /**
  * What the person is asked before a deletion. The first line becomes the headline (after the
@@ -291,7 +295,8 @@ export class Gateway {
         if (existing) {
           // Same settings: keep it running, but pick up renamed client/connection and the actions chosen.
           Object.assign(existing.owner, { name: client.name });
-          Object.assign(existing.conn, { name: conn.name, actions: conn.actions });
+          // The environment and the never list too: the board hears the one, the gateway checks the other on the next call.
+          Object.assign(existing.conn, { name: conn.name, actions: conn.actions, environment: conn.environment, never: conn.never });
           keep.add(existing);
           next.push(existing);
         } else {
@@ -636,6 +641,25 @@ export class Gateway {
     return matches.length === 1 ? `${matches[0]!.conn.id}${TOOL_PREFIX_SEPARATOR}${tool}` : tool;
   }
 
+  /**
+   * The connection whose never list has this tool, from the settings alone (nothing is started).
+   * "orders__delete_project" is checked against Orders; a bare "delete_project" against every
+   * connection of the client and every tool for every client.
+   */
+  private neverListed(rawName: string, client: ClientConfig): { conn: ConnectionConfig; shared: boolean; toolName: string } | undefined {
+    const all = [...client.connections.map((conn) => ({ conn, shared: false })), ...(this.config.everyClient ?? []).map((conn) => ({ conn, shared: true }))];
+    const sepAt = rawName.indexOf(TOOL_PREFIX_SEPARATOR);
+    if (sepAt > 0) {
+      const owner = all.find((x) => x.conn.id === rawName.slice(0, sepAt));
+      if (owner) {
+        const toolName = rawName.slice(sepAt + TOOL_PREFIX_SEPARATOR.length);
+        return onNeverList(owner.conn.never, toolName) ? { ...owner, toolName } : undefined;
+      }
+    }
+    const hit = all.find((x) => onNeverList(x.conn.never, rawName));
+    return hit ? { ...hit, toolName: rawName } : undefined;
+  }
+
   private async searchTools(query: string, named: unknown, from?: Session): Promise<CallToolResult> {
     const choice = chooseClient(this.config, this.activeClientId, named);
     if (!choice.ok) {
@@ -700,6 +724,28 @@ export class Gateway {
       throw new UserFacingError(choice.message);
     }
     const { client, notActive, active } = choice;
+
+    // The never list comes first: before any connection is started or asked for its tools, before the
+    // board and before any question, in every guard mode. Nothing is sent anywhere.
+    const never = this.neverListed(rawName, client);
+    if (never) {
+      const { conn, shared, toolName } = never;
+      const env = conn.environment ?? "production";
+      this.log({ ev: "refused_never_list", tool: rawName, client: client.id, conn: conn.id });
+      this.noteActivity({
+        clientId: client.id,
+        connectionId: conn.id,
+        connectionName: shared ? `${conn.name} (for every client)` : conn.name,
+        tool: toolName,
+        kind: actionKind({ name: toolName }),
+        from,
+        outcome: "never_list",
+        notActive,
+      });
+      // An answer for the chat, not an error it might retry.
+      return labelResult(text(neverMessage(toolName, shared ? `${conn.name} (for every client, ${env})` : `${conn.name} (${env})`)), client, shared ? `${conn.name}, for every client` : conn.name, notActive, active);
+    }
+
     const name = claim.resolve ? await this.resolveToolName(rawName, client.id, from) : rawName;
     const sep = name.indexOf(TOOL_PREFIX_SEPARATOR);
     const connId = sep > 0 ? name.slice(0, sep) : "";
@@ -1081,28 +1127,33 @@ export class Gateway {
     if (path === "/admin/state" && req.method === "GET") {
       return sendJson(res, 200, this.state());
     }
-    if (path === "/admin/active-client" && req.method === "POST") {
-      const body = (await readBody(req)) as { client?: string } | undefined;
-      try {
-        const c = this.setActiveClient(body?.client ?? "");
-        return sendJson(res, 200, { active: c.id });
-      } catch (err) {
-        return sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+    // The addresses that change something are for the spike scripts and tests only. The key that
+    // reaches them is in a plain file any program on the computer can read, so a release build
+    // leaves them out altogether (scripts/build-desktop.mjs --release); /admin/state only reads.
+    if (typeof __RINGKEEPER_RELEASE__ === "undefined") {
+      if (path === "/admin/active-client" && req.method === "POST") {
+        const body = (await readBody(req)) as { client?: string } | undefined;
+        try {
+          const c = this.setActiveClient(body?.client ?? "");
+          return sendJson(res, 200, { active: c.id });
+        } catch (err) {
+          return sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+        }
       }
-    }
-    if (path === "/admin/options" && req.method === "POST") {
-      const body = (await readBody(req)) as Partial<GatewayConfig["options"]> | undefined;
-      const options = { ...this.options };
-      if (body && typeof body.requireClientArg === "boolean") options.requireClientArg = body.requireClientArg;
-      // Applies to sessions that start after the change.
-      if (body && Array.isArray(body.dynamicHosts)) options.dynamicHosts = body.dynamicHosts.map(String);
-      this.applyConfig({ ...this.config, options });
-      return sendJson(res, 200, this.options);
-    }
-    if (path === "/admin/shutdown" && req.method === "POST") {
-      sendJson(res, 200, { ok: true });
-      setTimeout(() => process.emit("SIGTERM"), 50);
-      return;
+      if (path === "/admin/options" && req.method === "POST") {
+        const body = (await readBody(req)) as Partial<GatewayConfig["options"]> | undefined;
+        const options = { ...this.options };
+        if (body && typeof body.requireClientArg === "boolean") options.requireClientArg = body.requireClientArg;
+        // Applies to sessions that start after the change.
+        if (body && Array.isArray(body.dynamicHosts)) options.dynamicHosts = body.dynamicHosts.map(String);
+        this.applyConfig({ ...this.config, options });
+        return sendJson(res, 200, this.options);
+      }
+      if (path === "/admin/shutdown" && req.method === "POST") {
+        sendJson(res, 200, { ok: true });
+        setTimeout(() => process.emit("SIGTERM"), 50);
+        return;
+      }
     }
     return sendJson(res, 404, { error: "Not found" });
   }

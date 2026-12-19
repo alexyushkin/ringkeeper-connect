@@ -594,6 +594,9 @@ function registerIpc(): void {
     connectionActions: (clientId: string, connId: string) => gateway.actionsOf(String(clientId), String(connId)),
     setConnectionActions: (clientId: string, connId: string, choice) => store.setConnectionActions(String(clientId), String(connId), choice),
     setConnectionOff: (clientId: string, connId: string, off: boolean) => store.setConnectionOff(String(clientId), String(connId), off === true),
+    setConnectionNever: (clientId: string, connId: string, entries: unknown) =>
+      store.setConnectionNever(String(clientId), String(connId), Array.isArray(entries) ? entries : [String(entries ?? "")]),
+    acceptOutsideChange: (clientId: string, connId: string) => store.acceptOutsideChange(String(clientId), String(connId)),
     setConnectionEnvironment: (clientId: string, connId: string, environment: unknown) =>
       store.setConnectionEnvironment(String(clientId), String(connId), environment === "staging" || environment === "dev" ? environment : environment === "production" ? null : (String(environment) as never)),
     boardSettings: () => store.boardSettings(),

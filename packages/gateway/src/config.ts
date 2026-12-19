@@ -24,6 +24,8 @@ interface ConnectionBase {
   uid?: string;
   /** Production, staging or dev, as the user set it. Left out means production. Sent to the board, never taken from a chat. */
   environment?: ConnectionEnv;
+  /** Tools that never run, whatever the guard or the board says (see never.ts). Only the user changes it, in the app. */
+  never?: string[];
 }
 
 /** A program on this computer, talked to over stdin/stdout. */

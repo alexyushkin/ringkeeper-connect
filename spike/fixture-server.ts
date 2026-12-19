@@ -2,6 +2,7 @@
 // account, and returns data stamped with that account so cross-client leaks
 // are obvious.
 //   node fixture-server.mjs --service n8n --account Acme
+import { appendFileSync } from "node:fs";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
@@ -76,9 +77,12 @@ function run(tool: string, args: Record<string, unknown>): string {
 
 const server = new Server({ name: `fake-${service}`, version: "0.0.1" }, { capabilities: { tools: {} } });
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolsByService[service] ?? [] }));
-server.setRequestHandler(CallToolRequestSchema, async (req) => ({
-  content: [{ type: "text", text: run(req.params.name, (req.params.arguments ?? {}) as Record<string, unknown>) }],
-}));
+// Tests: write down every call that reaches this server, one tool name per line.
+const callsLog = arg("calls-log", "");
+server.setRequestHandler(CallToolRequestSchema, async (req) => {
+  if (callsLog) appendFileSync(callsLog, `${req.params.name}\n`);
+  return { content: [{ type: "text", text: run(req.params.name, (req.params.arguments ?? {}) as Record<string, unknown>) }] };
+});
 // Tests: a tool that takes a while to start (a first start that downloads it).
 const startDelay = Number(arg("start-delay", "0"));
 if (startDelay > 0) await new Promise((r) => setTimeout(r, startDelay));

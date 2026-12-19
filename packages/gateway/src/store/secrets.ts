@@ -36,6 +36,11 @@ export class SecretStore {
     this.entries = file?.version === 1 && file.entries ? { ...file.entries } : {};
   }
 
+  /** Whether values can be saved and read now (the computer's secure storage is there). */
+  available(): boolean {
+    return this.cipher.isAvailable();
+  }
+
   has(key: string): boolean {
     return key in this.entries;
   }

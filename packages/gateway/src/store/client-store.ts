@@ -8,7 +8,8 @@ import { BUILTIN_TOOLS_COMMAND, EVERY_CLIENT_ID, type ConnectionConfig, type Gat
 import { WORKSPACE_REST_ENDS, WORKSPACE_REST_SETTING } from "../google-workspace.js";
 import { DEFAULT_DYNAMIC_HOSTS } from "../meta-tools.js";
 import { DEFAULT_GUARD, isActionChoice, isClientGuard, type ActionChoice, type ClientGuard } from "../guard.js";
-import type { SecretStore } from "./secrets.js";
+import { SecretStorageUnavailableError, type SecretStore } from "./secrets.js";
+import { NeverListError, cleanNeverList, isNeverList } from "../never.js";
 import { signInEndsAt, type OAuthState, type OAuthStateStore } from "../oauth.js";
 import type { CopyClient, CopyConnection, CopyField, CopyPayload } from "./copy.js";
 
@@ -28,6 +29,8 @@ interface StoredBase {
   actions?: ActionChoice;
   /** Turned off: kept with its keys, not offered to the AI apps. */
   off?: true;
+  /** "Never run these": tools that never run, whatever the guard or the board says. Only changed in the app's window. */
+  never?: string[];
   /**
    * Copied from another client's tools (the name of that client) when this client was started
    * from it: not offered until the user has checked its settings are this client's and saved.
@@ -118,7 +121,83 @@ export interface Settings {
    * Connect before Google's own tools came; new ones start with Google's own tools only.
    */
   googleWorkspaceRest?: boolean;
+  /**
+   * The encrypted copy of what the AI may do (RULES_KEY) has been made. If it's missing after
+   * that, it was taken away outside the app, and every tool waits until the user has checked it.
+   */
+  rulesSealed?: true;
 }
+
+/**
+ * The encrypted copy of what the AI may do, next to the keys: each client's guard, and each
+ * connection's environment, never list, whether it's off and whether it waits to be checked.
+ * clients.json shows the same, but any program on the computer can edit that file; when the two
+ * disagree, this copy wins and the tool shows under Needs attention. "~" never appears in a client's id.
+ */
+export const RULES_KEY = "~rules";
+
+interface SealedClient {
+  id: string;
+  uid?: string;
+  guard: ClientGuard;
+}
+interface SealedConnection {
+  owner: string;
+  id: string;
+  uid?: string;
+  environment?: ConnectionEnv;
+  never?: string[];
+  off?: true;
+  copiedFrom?: string;
+  changed?: OutsideChange;
+}
+interface SealedRules {
+  version: 1;
+  clients: SealedClient[];
+  connections: SealedConnection[];
+}
+
+/**
+ * A tool whose settings were changed outside Ringkeeper Connect: what was put back as the user
+ * set it, or (held) that it's turned off until the user has checked it.
+ */
+export interface OutsideChange {
+  held: boolean;
+  what: string[];
+}
+
+function isOutsideChange(v: unknown): v is OutsideChange {
+  const x = v as OutsideChange | null;
+  return !!x && typeof x.held === "boolean" && Array.isArray(x.what) && x.what.every((w) => typeof w === "string");
+}
+
+function readSealed(raw: string): SealedRules | null {
+  let v: unknown;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const r = v as Partial<SealedRules> | null;
+  if (!r || r.version !== 1 || !Array.isArray(r.clients) || !Array.isArray(r.connections)) return null;
+  const optStr = (x: unknown) => x === undefined || typeof x === "string";
+  const clientsOk = r.clients.every((c) => c && typeof c.id === "string" && optStr(c.uid) && isClientGuard(c.guard));
+  const connsOk = r.connections.every(
+    (c) =>
+      c &&
+      typeof c.owner === "string" &&
+      typeof c.id === "string" &&
+      optStr(c.uid) &&
+      (c.environment === undefined || isConnectionEnv(c.environment)) &&
+      (c.never === undefined || isNeverList(c.never)) &&
+      (c.off === undefined || c.off === true) &&
+      optStr(c.copiedFrom) &&
+      (c.changed === undefined || isOutsideChange(c.changed)),
+  );
+  return clientsOk && connsOk ? (r as SealedRules) : null;
+}
+
+const sameList = (a: string[] | undefined, b: string[] | undefined) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
 
 /** Where the board's check key is kept. "~" never appears in a client's id, so removing a client can't touch it. */
 export const BOARD_KEY = "~board/check-key";
@@ -176,12 +255,14 @@ interface StoreFile {
 export const EVERY_CLIENT_NAME = "every client";
 
 /** The choice and switch a connection keeps through an edit. */
-function kept(c: StoredConnection): { actions?: ActionChoice; off?: true; copiedFrom?: string; environment?: ConnectionEnv } {
+function kept(c: StoredConnection): { actions?: ActionChoice; off?: true; copiedFrom?: string; environment?: ConnectionEnv; never?: string[] } {
   return {
     ...(c.actions ? { actions: Array.isArray(c.actions) ? [...c.actions] : c.actions } : {}),
     ...(c.off ? { off: true as const } : {}),
     ...(c.copiedFrom ? { copiedFrom: c.copiedFrom } : {}),
     ...(isConnectionEnv(c.environment) ? { environment: c.environment } : {}),
+    // Always a list of its own: a copy never shares one with the tool it came from.
+    ...(isNeverList(c.never) && c.never.length ? { never: [...c.never] } : {}),
   };
 }
 
@@ -245,6 +326,10 @@ export type ConnectionView =
       signInEndsAt?: number;
       /** Staging or dev, when the user said so. Left out means production. */
       environment?: ConnectionEnv;
+      /** Tools that never run. */
+      never?: string[];
+      /** Its settings were changed outside Ringkeeper Connect (see OutsideChange). */
+      changedOutside?: OutsideChange;
     }
   | {
       kind: "remote";
@@ -269,6 +354,10 @@ export type ConnectionView =
       signInEndsAt?: number;
       /** Staging or dev, when the user said so. Left out means production. */
       environment?: ConnectionEnv;
+      /** Tools that never run. */
+      never?: string[];
+      /** Its settings were changed outside Ringkeeper Connect (see OutsideChange). */
+      changedOutside?: OutsideChange;
     };
 
 export interface ClientView {
@@ -361,7 +450,13 @@ export class ClientStore {
   private data: StoreFile;
   /** Where the clients file was copied before this start changed it (giving board ids), if it did. */
   backup: string | undefined;
+  /** Where the clients file was copied before settings changed outside the app were put back, if they were. */
+  restoreBackup: string | undefined;
   private listeners = new Set<() => void>();
+  /** Tools changed outside the app, by board id, until the user has checked them. Kept in the encrypted copy. */
+  private changed = new Map<string, OutsideChange>();
+  /** The encrypted copy as last saved, to save it only when it changes. */
+  private sealedJson: string | undefined;
 
   constructor(
     private readonly path: string,
@@ -378,10 +473,16 @@ export class ClientStore {
       this.data = { ...file, settings: { ...DEFAULT_SETTINGS, ...(file.settings ?? {}) } };
       // Clients and connections from before board ids get theirs now, once, and keep them. The file as it was is
       // kept next to it first (clients.before-board-ids-<date>-<time>.json), the way the board keeps its own.
-      if (this.ensureUids()) {
-        this.backup = backupFile(path, "before-board-ids");
+      const gaveIds = this.ensureUids();
+      if (gaveIds) this.backup = backupFile(path, "before-board-ids");
+      // What the AI may do, as the user set it in the app, wins over the file (kept first as clients.before-restoring-<date>-<time>.json).
+      const restored = this.checkRules();
+      if (restored) this.restoreBackup = backupFile(path, "before-restoring");
+      if (this.secrets.available() && !this.data.settings.rulesSealed) this.data.settings.rulesSealed = true;
+      if (gaveIds || restored || this.data.settings.rulesSealed !== file.settings?.rulesSealed) {
+        this.seal();
         writeJsonAtomic(this.path, this.data);
-      }
+      } else this.seal();
     } else {
       this.data = { version: 1, activeClientId: null, clients: [], settings: { ...DEFAULT_SETTINGS } };
     }
@@ -415,8 +516,163 @@ export class ClientStore {
 
   private commit(): void {
     this.ensureUids();
+    if (this.secrets.available()) this.data.settings.rulesSealed = true;
+    // The encrypted copy first: if it can't be saved, the file isn't changed either.
+    this.seal();
     writeJsonAtomic(this.path, this.data);
     for (const l of this.listeners) l();
+  }
+
+  // ---------- the encrypted copy of what the AI may do ----------
+
+  private rulesNow(): SealedRules {
+    return {
+      version: 1,
+      clients: this.data.clients.map((c) => ({ id: c.id, ...(c.uid ? { uid: c.uid } : {}), guard: isClientGuard(c.guard) ? c.guard : DEFAULT_GUARD })),
+      connections: this.owners().flatMap((o) =>
+        o.connections.map((c) => {
+          const changed = c.uid ? this.changed.get(c.uid) : undefined;
+          return {
+            owner: o.id,
+            id: c.id,
+            ...(c.uid ? { uid: c.uid } : {}),
+            ...(isConnectionEnv(c.environment) ? { environment: c.environment } : {}),
+            ...(isNeverList(c.never) && c.never.length ? { never: [...c.never] } : {}),
+            ...(c.off ? { off: true as const } : {}),
+            ...(c.copiedFrom ? { copiedFrom: c.copiedFrom } : {}),
+            ...(changed ? { changed } : {}),
+          };
+        }),
+      ),
+    };
+  }
+
+  /** Saves the encrypted copy when it changed. Without the computer's secure storage there's none to keep. */
+  private seal(): void {
+    if (!this.secrets.available()) return;
+    const json = JSON.stringify(this.rulesNow());
+    if (json === this.sealedJson) return;
+    this.secrets.set(RULES_KEY, json);
+    this.sealedJson = json;
+  }
+
+  /** Rules are only changed when the encrypted copy can be kept with them. */
+  private needSealing(): void {
+    if (!this.secrets.available()) throw new SecretStorageUnavailableError();
+  }
+
+  private flag(conn: StoredConnection, change: OutsideChange): void {
+    if (!conn.uid) return;
+    const was = this.changed.get(conn.uid);
+    this.changed.set(conn.uid, { held: change.held || !!was?.held, what: [...new Set([...(was?.what ?? []), ...change.what])] });
+  }
+
+  /**
+   * Puts back what the user set in the app wherever clients.json says otherwise: the encrypted
+   * copy wins. A tool the copy doesn't know (added to the file by something else) is turned off
+   * until the user has checked it, and so is every tool when the copy has gone missing after it
+   * was made. Whether the file needs saving again.
+   */
+  private checkRules(): boolean {
+    if (!this.secrets.available()) return false; // Can't be read now: the file stands until it can.
+    let raw: string | undefined;
+    let sealed: SealedRules | null = null;
+    try {
+      raw = this.secrets.get(RULES_KEY);
+      sealed = raw === undefined ? null : readSealed(raw);
+    } catch {
+      sealed = null;
+    }
+    if (!sealed) {
+      // The first start of a version that keeps the copy: it's made from the file as it is.
+      if (raw === undefined && !this.data.settings.rulesSealed) return false;
+      let any = false;
+      for (const owner of this.owners()) {
+        for (const conn of owner.connections) {
+          conn.off = true;
+          this.flag(conn, { held: true, what: ["Ringkeeper Connect's saved copy of your settings is missing"] });
+          any = true;
+        }
+      }
+      return any;
+    }
+    this.sealedJson = raw;
+    for (const s of sealed.connections) if (s.uid && s.changed) this.changed.set(s.uid, s.changed);
+
+    let restored = false;
+    const clientAt = new Map(sealed.clients.map((c) => [c.id, c]));
+    const clientByUid = new Map(sealed.clients.filter((c) => c.uid).map((c) => [c.uid!, c]));
+    const connAt = new Map(sealed.connections.map((c) => [`${c.owner}\n${c.id}`, c]));
+    const connByUid = new Map(sealed.connections.filter((c) => c.uid).map((c) => [c.uid!, c]));
+    for (const owner of this.owners()) {
+      const what: string[] = [];
+      if (owner.id !== EVERY_CLIENT_ID) {
+        const sc = clientAt.get(owner.id) ?? (owner.uid ? clientByUid.get(owner.uid) : undefined);
+        if (sc) {
+          if (sc.uid && owner.uid !== sc.uid) owner.uid = sc.uid;
+          const inFile = isClientGuard(owner.guard) ? owner.guard : DEFAULT_GUARD;
+          if (inFile !== sc.guard) {
+            if (sc.guard === DEFAULT_GUARD && owner.guard === undefined) delete owner.guard;
+            else owner.guard = sc.guard;
+            what.push(`what the AI may do for ${owner.name}`);
+            restored = true;
+          }
+        }
+      }
+      for (const conn of owner.connections) {
+        const s = connAt.get(`${owner.id}\n${conn.id}`) ?? (conn.uid ? connByUid.get(conn.uid) : undefined);
+        if (!s) {
+          conn.off = true;
+          this.flag(conn, { held: true, what: ["it was added outside Ringkeeper Connect"] });
+          restored = true;
+          continue;
+        }
+        const put: string[] = [...what];
+        if (s.uid && conn.uid !== s.uid) {
+          conn.uid = s.uid;
+          put.push("its board id");
+        }
+        if ((conn.environment ?? null) !== (s.environment ?? null)) {
+          if (s.environment) conn.environment = s.environment;
+          else delete conn.environment;
+          put.push("its environment");
+        }
+        if (!sameList(isNeverList(conn.never) ? conn.never : undefined, s.never)) {
+          if (s.never?.length) conn.never = [...s.never];
+          else delete conn.never;
+          put.push("its never list");
+        }
+        if (!!conn.off !== !!s.off) {
+          if (s.off) conn.off = true;
+          else delete conn.off;
+          put.push(s.off ? "turned off" : "turned on");
+        }
+        if ((conn.copiedFrom ?? null) !== (s.copiedFrom ?? null)) {
+          if (s.copiedFrom) conn.copiedFrom = s.copiedFrom;
+          else delete conn.copiedFrom;
+          put.push("waiting to be checked");
+        }
+        if (put.length) {
+          this.flag(conn, { held: false, what: put });
+          restored = true;
+        }
+      }
+    }
+    return restored;
+  }
+
+  /**
+   * The user has checked a tool that was changed outside the app: it no longer needs attention.
+   * One that was held off is turned on.
+   */
+  acceptOutsideChange(clientId: string, connId: string): ConnectionView {
+    const conn = this.connection(this.client(clientId), connId);
+    const was = conn.uid ? this.changed.get(conn.uid) : undefined;
+    if (!was) return this.viewConnection(conn);
+    this.changed.delete(conn.uid!);
+    if (was.held) delete conn.off;
+    this.commit();
+    return this.viewConnection(conn);
   }
 
   // ---------- reading ----------
@@ -494,6 +750,11 @@ export class ClientStore {
     }
   }
 
+  private outside(conn: StoredConnection): { changedOutside?: OutsideChange } {
+    const c = conn.uid ? this.changed.get(conn.uid) : undefined;
+    return c ? { changedOutside: { held: c.held, what: [...c.what] } } : {};
+  }
+
   private viewConnection(conn: StoredConnection): ConnectionView {
     const fields: FieldView[] = Object.entries(fieldsOf(conn)).map(([name, v]) =>
       "secret" in v ? { name, secret: true, isSet: this.secrets.has(v.secret) } : { name, secret: false, value: v.value, isSet: true },
@@ -512,6 +773,7 @@ export class ClientStore {
           missingKeys,
           ...kept(conn),
           ...this.signInEnds(conn),
+          ...this.outside(conn),
         }
       : {
           kind: "remote",
@@ -525,6 +787,7 @@ export class ClientStore {
           missingKeys,
           ...kept(conn),
           ...this.signInEnds(conn),
+          ...this.outside(conn),
         };
   }
 
@@ -592,6 +855,7 @@ export class ClientStore {
   setConnectionEnvironment(clientId: string, connId: string, environment: ConnectionEnv | null): void {
     const conn = this.connection(this.client(clientId), connId);
     if (environment !== null && !isConnectionEnv(environment)) throw new StoreError("Choose production, staging or dev.");
+    this.needSealing();
     const next = environment === "production" ? null : environment;
     if ((conn.environment ?? null) === next) return;
     if (next) conn.environment = next;
@@ -685,6 +949,9 @@ export class ClientStore {
         const { copiedFrom: _was, uid: _uid, ...rest } = src;
         const copy: StoredConnection = src.kind === "local" ? { ...(rest as StoredLocalConnection), id: connId, args: [...src.args], env: fields } : { ...(rest as StoredRemoteConnection), id: connId, headers: fields };
         if (Array.isArray(src.actions)) copy.actions = [...src.actions];
+        // Its own never list, the same to start with: changing one never changes the other.
+        if (isNeverList(src.never) && src.never.length) copy.never = [...src.never];
+        else delete copy.never;
         copy.copiedFrom = like.name;
         client.connections.push(copy);
       }
@@ -710,6 +977,7 @@ export class ClientStore {
     const c = this.realClient(id);
     if (!isClientGuard(guard)) throw new StoreError("Choose one of the options.");
     if ((c.guard ?? DEFAULT_GUARD) === guard) return;
+    this.needSealing();
     c.guard = guard;
     this.commit();
   }
@@ -953,6 +1221,7 @@ export class ClientStore {
     const added = this.addConnection(to.id, input);
     // The same actions are offered for the copy (it's the same kind of tool), and it starts on.
     if (src.actions) this.setConnectionActions(to.id, added.id, src.actions);
+    if (isNeverList(src.never) && src.never.length) this.setConnectionNever(to.id, added.id, src.never);
     return this.view(to.id)!.connections.find((c) => c.id === added.id)!;
   }
 
@@ -977,6 +1246,27 @@ export class ClientStore {
     return this.viewConnection(conn);
   }
 
+  /**
+   * "Never run these": the tools of this connection that never run, by their own names or with
+   * one "*" ("delete_*"). An empty list clears it. Takes effect on the next call.
+   */
+  setConnectionNever(clientId: string, connId: string, entries: readonly unknown[]): ConnectionView {
+    const conn = this.connection(this.client(clientId), connId);
+    if (!Array.isArray(entries)) throw new StoreError("That list doesn't look right. Close this window and try again.");
+    let list: string[];
+    try {
+      list = cleanNeverList(entries, conn.id);
+    } catch (err) {
+      throw new StoreError(err instanceof NeverListError ? err.message : String(err));
+    }
+    if (sameList(isNeverList(conn.never) ? conn.never : undefined, list)) return this.viewConnection(conn);
+    this.needSealing();
+    if (list.length) conn.never = list;
+    else delete conn.never;
+    this.commit();
+    return this.viewConnection(conn);
+  }
+
   /** The user checked a tool copied from another client (they saved it): it's offered from now on. */
   markChecked(clientId: string, connId: string): void {
     const conn = this.connection(this.client(clientId), connId);
@@ -990,7 +1280,11 @@ export class ClientStore {
     const conn = this.connection(this.client(clientId), connId);
     if (!!conn.off === off) return this.viewConnection(conn);
     if (off) conn.off = true;
-    else delete conn.off;
+    else {
+      delete conn.off;
+      // Turning on a tool held for being changed outside the app is the user's check.
+      if (conn.uid && this.changed.get(conn.uid)?.held) this.changed.delete(conn.uid);
+    }
     this.commit();
     return this.viewConnection(conn);
   }
@@ -1029,6 +1323,7 @@ export class ClientStore {
     const signIn = this.secrets.get(oauthKey(from.id, src.id));
     if (signIn !== undefined) this.secrets.set(oauthKey(to.id, id), signIn);
     const moved: StoredConnection = src.kind === "local" ? { ...src, id, env: fields } : { ...src, id, headers: fields };
+    if (src.never) moved.never = [...src.never];
     to.connections.push(moved);
     from.connections = from.connections.filter((c) => c !== src);
     this.secrets.deletePrefix(`${from.id}/${src.id}/`);
@@ -1134,6 +1429,7 @@ export class ClientStore {
         ...(c.off ? { off: true as const } : {}),
         ...(c.copiedFrom ? { copiedFrom: c.copiedFrom } : {}),
         ...(isConnectionEnv(c.environment) ? { environment: c.environment } : {}),
+        ...(isNeverList(c.never) && c.never.length ? { never: [...c.never] } : {}),
       };
       return c.kind === "local"
         ? { ...base, kind: "local", command: c.command, args: [...c.args], env: fields }
