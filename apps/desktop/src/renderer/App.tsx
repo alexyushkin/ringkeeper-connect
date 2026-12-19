@@ -10,7 +10,8 @@ import { KeyTest, keyExpiryWarning } from "./KeyTest";
 import { CLIENT_SEARCH_FROM } from "./search";
 import { Help } from "./Help";
 import { ClientSafety } from "./ClientSafety";
-import { ActionsDialog, MoreMenu, MoveToClientDialog, MoveToEveryDialog, actionsNote } from "./ToolActions";
+import { ActionsDialog, MoreMenu, MoveToClientDialog, MoveToEveryDialog, NeverDialog, actionsNote } from "./ToolActions";
+import { neverNote, outsideNote } from "./never-text";
 import { restoreBody } from "./restore-text";
 import { clientGroups, copiedNote, needsAttention, type Attention } from "./client-list";
 import { MoveComputerDialog, SendToRingkeeperDialog } from "./MoveComputer";
@@ -308,7 +309,9 @@ export function App() {
             items={attention}
             onOpen={(id) => setSelectedId(id)}
             onFix={(a) =>
-              setDialog(a.fix === "signin" ? (isSocialConn(a.conn) ? { kind: "social", client: a.client, conn: a.conn } : { kind: "signin", client: a.client, conn: a.conn }) : editDialog(a.client, a.conn))
+              a.fix === "outside"
+                ? void run(api.acceptOutsideChange(a.client.id, a.conn.id))
+                : setDialog(a.fix === "signin" ? (isSocialConn(a.conn) ? { kind: "social", client: a.client, conn: a.conn } : { kind: "signin", client: a.client, conn: a.conn }) : editDialog(a.client, a.conn))
             }
           />
         ) : !selected ? (
@@ -335,6 +338,7 @@ export function App() {
             onCopyConnection={(conn) => setDialog({ kind: "copy", client: selected, conn })}
             onRemoveConnection={(conn) => setDialog({ kind: "remove-connection", client: selected, conn })}
             onChooseActions={(conn) => setDialog({ kind: "actions", client: selected, conn })}
+            onChooseNever={(conn) => setDialog({ kind: "never", client: selected, conn })}
             onMoveToEvery={(conn) => setDialog({ kind: "move-every", client: selected, conn })}
             onMoveToClient={(conn) => setDialog({ kind: "move-client", conn })}
             onSupport={(conn) => setDialog({ kind: "support", client: selected, conn })}
@@ -420,7 +424,7 @@ function AttentionPanel(props: { items: Attention[]; onOpen: (clientId: string) 
                   </div>
                   <div className="connection-actions">
                     <button className="primary" onClick={() => props.onFix(a)}>
-                      {a.fix === "signin" ? "Sign in" : a.fix === "check" ? "Check settings" : "Edit"}
+                      {a.fix === "signin" ? "Sign in" : a.fix === "check" ? "Check settings" : a.fix === "outside" ? (a.conn.changedOutside?.held ? "Turn on" : "Looks right") : "Edit"}
                     </button>
                   </div>
                 </li>
@@ -468,6 +472,7 @@ function ClientPanel(props: {
   onCopyConnection: (c: ConnectionView) => void;
   onRemoveConnection: (c: ConnectionView) => void;
   onChooseActions: (c: ConnectionView) => void;
+  onChooseNever: (c: ConnectionView) => void;
   onMoveToEvery: (c: ConnectionView) => void;
   onMoveToClient: (c: ConnectionView) => void;
   onSupport: (c: ConnectionView) => void;
@@ -631,6 +636,8 @@ function ClientPanel(props: {
                     {googleOwn ? "Google's own tool, passed through unchanged" : conn.kind === "remote" ? conn.url : builtIn ? "Built into Ringkeeper Connect" : "Program on this computer"}
                   </div>
                   {chosen && <div className="connection-note">{chosen}</div>}
+                  {neverNote(conn) && <div className="connection-note">{neverNote(conn)}</div>}
+                  {outsideNote(conn) && <div className="problem warn">{outsideNote(conn)}</div>}
                   {usage && <div className={s?.googleUsage?.warn ? "problem warn" : "connection-note"}>{usage}</div>}
                   {switching && !conn.off && <div className={`problem ${switching.tone}`}>{switching.text}</div>}
                   {conn.environment && <div className="connection-note">{conn.environment === "dev" ? "Dev (development)" : "Staging"}: your Ringkeeper Board is told this.</div>}
@@ -645,6 +652,11 @@ function ClientPanel(props: {
                 </div>
                 <span className={`status ${status.tone}`}>{status.word}</span>
                 <div className="connection-actions">
+                  {conn.changedOutside && !conn.changedOutside.held && (
+                    <button className="primary" onClick={() => void props.run(api.acceptOutsideChange(client.id, conn.id))}>
+                      Looks right
+                    </button>
+                  )}
                   {conn.off ? (
                     <button className="primary" onClick={() => void props.run(api.setConnectionOff(client.id, conn.id, false))}>
                       Turn on
@@ -676,6 +688,7 @@ function ClientPanel(props: {
                     label={`More for ${conn.name}`}
                     items={[
                       { label: "Choose actions…", onClick: () => props.onChooseActions(conn), hidden: !!conn.off },
+                      { label: "Never run these…", onClick: () => props.onChooseNever(conn) },
                       { label: "Turn off", onClick: () => void props.run(api.setConnectionOff(client.id, conn.id, true)), hidden: !!conn.off },
                       ...(["production", "staging", "dev"] as const).map((env) => ({
                         label: `Mark as ${env === "production" ? "production" : env === "staging" ? "staging" : "dev (development)"}`,
@@ -722,6 +735,7 @@ type DialogState =
   | { kind: "google-switch"; client: ClientView; conn: ConnectionView }
   | { kind: "social"; client: ClientView; conn: ConnectionView }
   | { kind: "actions"; client: ClientView; conn: ConnectionView }
+  | { kind: "never"; client: ClientView; conn: ConnectionView }
   | { kind: "move-every"; client: ClientView; conn: ConnectionView }
   | { kind: "move-client"; conn: ConnectionView }
   | { kind: "support"; client: ClientView; conn: ConnectionView }
@@ -856,6 +870,8 @@ function Dialogs(props: {
       return <CopyDialog from={dialog.client} conn={dialog.conn} clients={props.clients} onClose={close} run={run} />;
     case "actions":
       return <ActionsDialog client={dialog.client} conn={dialog.conn} onClose={close} run={run} />;
+    case "never":
+      return <NeverDialog client={dialog.client} conn={dialog.conn} onClose={close} run={run} />;
     case "move-every":
       return <MoveToEveryDialog client={dialog.client} conn={dialog.conn} clients={props.clients} onClose={close} run={run} />;
     case "move-client":

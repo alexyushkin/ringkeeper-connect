@@ -4,6 +4,23 @@ What's new in each version of Ringkeeper Connect, in plain words. A release's pa
 shows its section under "What's new". Versions before 0.2.0-beta.16 are described on their
 [release pages](https://github.com/alexyushkin/ringkeeper-connect/releases).
 
+## Next
+
+- **Never run these.** "More… > Never run these" on a tool lists actions that never run: not in
+  any of the four settings for what the AI may do, not with an approval on your Ringkeeper
+  Board, and not however a chat asks. Tick the tool's actions, or type patterns with one *
+  (delete_* or *_drop). On a production tool, actions that look like they delete, drop, destroy,
+  purge, truncate or remove are listed first; none is ticked until you tick it. A blocked call
+  tells the chat plainly that nothing ran, and "What AI apps did" shows "Not run: on the never
+  list". Nothing is started, asked or sent for it.
+- **Your settings can't be changed behind your back.** Ringkeeper Connect keeps an encrypted
+  copy of what the AI may do for each client and of each tool's environment and never list. If
+  another program edits Ringkeeper Connect's files to change them, your setting is put back and
+  the tool shows under Needs attention. A tool added to those files by something else stays off
+  until you turn it on.
+- The released app no longer has the hidden addresses the test scripts use to switch clients,
+  change options or quit.
+
 ## 0.2.27
 
 - **Corrected advice about Google's limits.** 0.2.26 suggested giving busy clients a Google app

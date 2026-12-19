@@ -317,6 +317,10 @@ export interface RingkeeperApi {
   setConnectionActions(clientId: string, connectionId: string, choice: "all" | ActionChoice): Promise<Result<ConnectionView>>;
   /** Turn a tool off (kept with its keys) or on again. */
   setConnectionOff(clientId: string, connectionId: string, off: boolean): Promise<Result<ConnectionView>>;
+  /** "Never run these": the tools of a connection that never run (names, or patterns with one *). Empty clears it. */
+  setConnectionNever(clientId: string, connectionId: string, entries: string[]): Promise<Result<ConnectionView>>;
+  /** The user checked a tool whose settings were changed outside the app (one held off is turned on). */
+  acceptOutsideChange(clientId: string, connectionId: string): Promise<Result<ConnectionView>>;
   /** Which environment a connection works on: production (the default), staging or dev. Sent to the user's Ringkeeper Board. */
   setConnectionEnvironment(clientId: string, connectionId: string, environment: "production" | "staging" | "dev"): Promise<Result>;
   /** The user's Ringkeeper Board: its address and whether a check key is saved (never the key). */

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ClientStore, StoreError, looksSecret, slug, type ConnectionInput } from "../packages/gateway/src/store/client-store.js";
+import { ClientStore, RULES_KEY, StoreError, looksSecret, slug, type ConnectionInput } from "../packages/gateway/src/store/client-store.js";
 import { SecretStore, SecretStorageUnavailableError, type Cipher } from "../packages/gateway/src/store/secrets.js";
 
 /** Reversible stand-in for safeStorage that leaves no plaintext behind. */
@@ -13,6 +13,9 @@ function fakeCipher(available = true): Cipher {
     decrypt: (b) => Buffer.from(b.map((x) => x ^ 0x5a)).toString("utf8"),
   };
 }
+
+/** The saved keys, without the encrypted copy of what the AI may do (kept next to them). */
+const keysBut = (secrets: SecretStore) => secrets.keys().filter((k) => k !== RULES_KEY);
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -69,7 +72,7 @@ describe("clients", () => {
     store.addConnection("globex", n8n("globex-key-999999"));
     store.removeClient("acme");
     expect(store.activeClientId).toBe("globex");
-    expect(secrets.keys()).toEqual(["globex/n8n/N8N_API_KEY"]);
+    expect(keysBut(secrets)).toEqual(["globex/n8n/N8N_API_KEY"]);
   });
 });
 
@@ -118,7 +121,7 @@ describe("connections and keys", () => {
     const input = n8n();
     input.fields = input.fields.filter((f) => f.name !== "N8N_API_KEY");
     store.updateConnection("acme", "n8n", input);
-    expect(secrets.keys()).toEqual([]);
+    expect(keysBut(secrets)).toEqual([]);
   });
 
   it("a key with no value is reported as missing", () => {
@@ -239,6 +242,6 @@ describe("connections that sign in", () => {
     expect(secrets.has("acme/notion/~oauth")).toBe(false);
     secrets.set("acme/notion/~oauth", "{}");
     store.removeConnection("acme", "notion");
-    expect(secrets.keys()).toEqual([]);
+    expect(keysBut(secrets)).toEqual([]);
   });
 });

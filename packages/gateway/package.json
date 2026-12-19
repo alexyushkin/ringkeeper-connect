@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./runtime": "./src/runtime.ts",
-    "./store": "./src/store/client-store.ts"
+    "./store": "./src/store/client-store.ts",
+    "./never": "./src/never.ts"
   }
 }

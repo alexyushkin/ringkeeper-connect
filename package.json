@@ -13,7 +13,7 @@
     "spike": "node dist/spike-tools.mjs",
     "build:desktop": "node scripts/build-desktop.mjs",
     "desktop": "node scripts/build-desktop.mjs && electron apps/desktop",
-    "package:desktop": "node scripts/build-desktop.mjs && cd apps/desktop && electron-builder --config electron-builder.config.cjs"
+    "package:desktop": "node scripts/build-desktop.mjs --release && cd apps/desktop && electron-builder --config electron-builder.config.cjs"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

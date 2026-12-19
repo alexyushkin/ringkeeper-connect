@@ -127,8 +127,9 @@ export interface Activity {
    * switch_first: the AI named a client that must be switched to first, so nothing ran.
    * not_approved: the user's Ringkeeper Board had no approval for it, so nothing ran.
    * board_unreachable: the board couldn't be asked (or no board is set up), so nothing ran.
+   * never_list: the tool is on the connection's never list, so nothing ran and nothing was asked.
    */
-  outcome: "ran" | "failed" | "not_allowed" | "look_only" | "wrong_client" | "switch_first" | "not_approved" | "board_unreachable";
+  outcome: "ran" | "failed" | "not_allowed" | "look_only" | "wrong_client" | "switch_first" | "not_approved" | "board_unreachable" | "never_list";
   /** The board's id for the check that allowed or blocked it ("Only what I approve on my board"). */
   checkId?: string;
   /** It was for a client that wasn't the active one at the time (named on the call). */

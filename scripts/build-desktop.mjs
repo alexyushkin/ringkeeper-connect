@@ -3,16 +3,19 @@
 //   renderer/              (Vite + React)
 //   bridge.mjs             (the stdio shim AI apps launch; M3 points host configs at it)
 //   tools.mjs              (Ringkeeper Connect's own tools, e.g. a Google account; run with the bundled Node)
+// With --release (pnpm package:desktop), main.cjs leaves out what only dev and test builds need.
 import { build } from "esbuild";
 import { build as viteBuild } from "vite";
 import react from "@vitejs/plugin-react";
 import fs from "node:fs";
 import { resolve } from "node:path";
+import { RELEASE_ESBUILD } from "./release-build.mjs";
 
 const root = resolve("apps/desktop");
 const out = resolve(root, "dist");
 fs.rmSync(out, { recursive: true, force: true });
 
+const release = process.argv.includes("--release");
 // Prefer ES module builds: some packages (jsonc-parser) ship a UMD "main" that loads files at runtime, which a bundle can't follow.
 const common = { bundle: true, platform: "node", target: "node22", format: "cjs", sourcemap: true, logLevel: "info", mainFields: ["module", "main"] };
 
@@ -22,6 +25,7 @@ await build({
   outdir: out,
   outExtension: { ".js": ".cjs" },
   external: ["electron"],
+  ...(release ? RELEASE_ESBUILD : {}),
 });
 await build({ ...common, entryPoints: { preload: resolve(root, "src/main/preload.ts") }, outdir: out, outExtension: { ".js": ".cjs" }, external: ["electron"] });
 await build({
@@ -40,4 +44,4 @@ await viteBuild({
   logLevel: "warn",
   build: { outDir: resolve(out, "renderer"), emptyOutDir: true, sourcemap: true },
 });
-console.log(`desktop built → ${out}`);
+console.log(`desktop built${release ? " (release)" : ""} → ${out}`);

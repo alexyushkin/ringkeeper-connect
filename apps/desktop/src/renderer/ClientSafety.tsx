@@ -40,6 +40,7 @@ export function activityWords(a: Pick<Activity, "kind" | "outcome">): { text: st
   if (a.outcome === "switch_first") return { text: "Not run: switch to this client first", tone: "bad" };
   if (a.outcome === "not_approved") return { text: "Not run: not approved on your board", tone: "bad" };
   if (a.outcome === "board_unreachable") return { text: "Not run: your board couldn't be asked", tone: "bad" };
+  if (a.outcome === "never_list") return { text: "Not run: on the never list", tone: "bad" };
   return { text: "Not run: the AI named a different client", tone: "bad" };
 }
 
