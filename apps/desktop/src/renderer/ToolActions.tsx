@@ -232,9 +232,11 @@ export function NeverDialog(props: { client: ClientView; conn: ConnectionView; o
         <div className="action-picker">
           <div className="action-picker-bar">
             <input type="search" placeholder="Search actions" aria-label="Search actions" value={query} onChange={(e) => setQuery(e.target.value)} />
-            <button type="button" className="link" onClick={() => setTicked(new Set())}>
-              Untick all
-            </button>
+            {ticked.size > 0 && (
+              <button type="button" className="link" onClick={() => setTicked(new Set())}>
+                Untick all
+              </button>
+            )}
           </div>
           <ul className="action-list">
             {shown.map((n) => {
