@@ -77,7 +77,7 @@ function storeWith() {
 describe("keyless web connections get Sign in where their server allows it", () => {
   it("switches only keyless, not-yet-sign-in web connections whose server supports it, asking once per address", async () => {
     const store = storeWith();
-    const gi = store.addClient("General Informatics");
+    const gi = store.addClient("Granite Inkworks");
     const n8n = store.addConnection(gi.id, { kind: "remote", name: "mass_home_comfort", url: "https://n8n.example.com/mcp-server/http", fields: [] });
     const open = store.addConnection(gi.id, { kind: "remote", name: "open", url: "https://open.example.com/mcp", fields: [] });
     const keyed = store.addConnection(gi.id, {
@@ -87,8 +87,8 @@ describe("keyless web connections get Sign in where their server allows it", () 
       fields: [{ name: "Authorization", value: "Bearer x", secret: true }],
     });
     const local = store.addConnection(gi.id, { kind: "local", name: "local", command: "npx", args: ["x@1.0.0"], fields: [] });
-    const seaside = store.addClient("Seaside");
-    const again = store.addConnection(seaside.id, { kind: "remote", name: "n8n", url: "https://n8n.example.com/mcp-server/http", fields: [] });
+    const brightside = store.addClient("Brightside");
+    const again = store.addConnection(brightside.id, { kind: "remote", name: "n8n", url: "https://n8n.example.com/mcp-server/http", fields: [] });
 
     const asked: string[] = [];
     const finder = new SignInFinder({
@@ -104,7 +104,7 @@ describe("keyless web connections get Sign in where their server allows it", () 
       return c.kind === "remote" ? c.auth : "local";
     };
     expect(auth(gi.id, n8n.id)).toBe("oauth");
-    expect(auth(seaside.id, again.id)).toBe("oauth");
+    expect(auth(brightside.id, again.id)).toBe("oauth");
     expect(auth(gi.id, open.id)).toBeUndefined();
     expect(auth(gi.id, keyed.id)).toBeUndefined(); // has a key: left alone
     expect(auth(gi.id, local.id)).toBe("local");
@@ -116,10 +116,10 @@ describe("keyless web connections get Sign in where their server allows it", () 
   });
 
   it("an online connector added by address becomes a keyless web connection", () => {
-    expect(connectorByAddress({ name: "", url: "n8n.geninfos.com/mcp-server/http" })).toEqual({
+    expect(connectorByAddress({ name: "", url: "n8n.graniteink.example/mcp-server/http" })).toEqual({
       kind: "remote",
       name: "n8n",
-      url: "https://n8n.geninfos.com/mcp-server/http",
+      url: "https://n8n.graniteink.example/mcp-server/http",
       fields: [],
     });
     expect(connectorByAddress({ name: " My CRM ", url: "https://mcp.example.com/mcp" }).name).toBe("My CRM");

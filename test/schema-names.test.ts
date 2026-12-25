@@ -114,7 +114,7 @@ describe("through the gateway", () => {
       });
     });
     const gateway = new Gateway({
-      config: { clients: [{ id: "gi", name: "General Informatics", connections: [{ kind: "remote", id: "twilio", name: "Twilio", url, headers: {} }] }], options: { requireClientArg: false } },
+      config: { clients: [{ id: "gi", name: "Granite Inkworks", connections: [{ kind: "remote", id: "twilio", name: "Twilio", url, headers: {} }] }], options: { requireClientArg: false } },
       activeClientId: "gi",
       token,
       port: freePort,
@@ -141,7 +141,7 @@ describe("through the gateway", () => {
     closers.push(() => other.close());
     await other.callTool({
       name: "ringkeeper_call_tool",
-      arguments: { tool: tool.name, client: "General Informatics", arguments: { AccountSid: "AC1", DateSent_before: "2026-11-02" } },
+      arguments: { tool: tool.name, client: "Granite Inkworks", arguments: { AccountSid: "AC1", DateSent_before: "2026-11-02" } },
     });
     expect(received.at(-1)).toEqual({ AccountSid: "AC1", "DateSent<": "2026-11-02" });
   });

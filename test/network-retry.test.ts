@@ -47,7 +47,7 @@ async function serve(port: number): Promise<void> {
 
 function upstream(port: number, events: Array<Record<string, unknown>>): Upstream {
   const u = new Upstream(
-    { id: "gi", name: "General Informatics", connections: [] },
+    { id: "gi", name: "Granite Inkworks", connections: [] },
     { kind: "remote", id: "netlify", name: "Netlify", url: `http://127.0.0.1:${port}/mcp`, headers: {} },
     () => {},
     (e) => events.push(e),
@@ -75,7 +75,7 @@ describe("a web-based tool that can't be reached for a moment", () => {
     const u = upstream(port, events);
     await u.ensureStarted();
     expect(u.status).toBe("error");
-    expect(u.error).toMatch(/Couldn't reach Netlify for General Informatics/);
+    expect(u.error).toMatch(/Couldn't reach Netlify for Granite Inkworks/);
     expect(events.filter((e) => e.ev === "upstream_retry")).toHaveLength(2);
     // Stopping it ends the background tries.
     await u.stop();
