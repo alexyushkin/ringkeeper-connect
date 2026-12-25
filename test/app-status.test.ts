@@ -205,7 +205,7 @@ describe("connections brought in without a key", () => {
     const remote = (id: string, name: string, url: string) => ({ kind: "remote" as const, id, name, url, fields: [], missingKeys: [] });
     const gi = {
       id: "gi",
-      name: "General Informatics",
+      name: "Granite Inkworks",
       active: true,
       guard: "ask_delete" as const, useWithoutSwitching: true, pinned: false, archived: false,
       connections: [
@@ -214,17 +214,17 @@ describe("connections brought in without a key", () => {
         { kind: "local" as const, id: "3", name: "playwright", command: "npx", args: ["-y", "@executeautomation/playwright-mcp-server"], fields: [], missingKeys: [] },
       ],
     };
-    const seaside = { id: "sea", name: "Seaside", active: false, guard: "ask_delete" as const, useWithoutSwitching: true, pinned: false, archived: false, connections: [remote("4", "linear", "https://mcp.linear.app/mcp/")] };
+    const brightside = { id: "bright", name: "Brightside", active: false, guard: "ask_delete" as const, useWithoutSwitching: true, pinned: false, archived: false, connections: [remote("4", "linear", "https://mcp.linear.app/mcp/")] };
 
-    // Same name, different address: in General Informatics, but not set up the same way.
+    // Same name, different address: in Granite Inkworks, but not set up the same way.
     const old = { kind: "remote" as const, name: "mass_home_comfort", url: "https://chronicles-dance.trycloudflare.com/api/mcp", fields: [] };
-    expect(whereAlready(old, "mass_home_comfort", [gi, seaside])).toEqual([{ clientId: "gi", clientName: "General Informatics", same: false }]);
+    expect(whereAlready(old, "mass_home_comfort", [gi, brightside])).toEqual([{ clientId: "gi", clientName: "Granite Inkworks", same: false }]);
     // Same program under another name; same address ignoring a trailing slash.
     expect(whereAlready({ kind: "local", name: "pw", command: "npx", args: ["-y", "@executeautomation/playwright-mcp-server"], fields: [] }, "pw", [gi])).toEqual([
-      { clientId: "gi", clientName: "General Informatics", same: true },
+      { clientId: "gi", clientName: "Granite Inkworks", same: true },
     ]);
-    expect(whereAlready({ kind: "remote", name: "Linear", url: "https://mcp.linear.app/mcp", fields: [] }, "Linear", [gi, seaside])).toEqual([
-      { clientId: "sea", clientName: "Seaside", same: true },
+    expect(whereAlready({ kind: "remote", name: "Linear", url: "https://mcp.linear.app/mcp", fields: [] }, "Linear", [gi, brightside])).toEqual([
+      { clientId: "bright", clientName: "Brightside", same: true },
     ]);
 
     expect(addressWarnings(old)[0]).toContain("chronicles-dance.trycloudflare.com) is temporary");
@@ -232,7 +232,7 @@ describe("connections brought in without a key", () => {
 
     // By name (Twilio) or by the tool's own address (Linear).
     expect(catalogToolsIn(gi)).toContain("twilio");
-    expect(catalogToolsIn(seaside)).toEqual(["linear"]);
+    expect(catalogToolsIn(brightside)).toEqual(["linear"]);
   });
 
   it("'Request a tool' opens an email with the search in the subject and a short form", async () => {
