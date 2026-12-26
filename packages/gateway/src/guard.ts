@@ -89,6 +89,20 @@ export function knownRead(tool: Pick<Tool, "name" | "annotations">): boolean {
   return !!first && READ_WORDS.has(first);
 }
 
+/** The marks a server can put on a tool, as MCP names them. */
+const HINTS = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"] as const;
+
+/**
+ * What the list of a client's tools says about each one, for apps that treat looking and changing differently.
+ * annotations: its own server's marks, as sent, even when they contradict kind. Left out when there are none.
+ * kind: what Ringkeeper Connect takes it for. "read" only when it's known to only read (knownRead).
+ */
+export function aboutAction(tool: Pick<Tool, "name" | "annotations">): { annotations?: Tool["annotations"]; kind: ActionKind } {
+  const marks = HINTS.filter((h) => typeof tool.annotations?.[h] === "boolean").map((h) => [h, tool.annotations![h]]);
+  const kind = actionKind(tool);
+  return { ...(marks.length ? { annotations: Object.fromEntries(marks) } : {}), kind: knownRead(tool) ? "read" : kind === "read" ? "change" : kind };
+}
+
 /**
  * Which of a tool's actions the AI apps get. Left out: all of them. "read": only the ones that
  * only read. A list: only those, by the action's own name. Some tools bring hundreds of actions;

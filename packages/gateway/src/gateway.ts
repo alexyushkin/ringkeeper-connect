@@ -26,7 +26,7 @@ import {
 import { Upstream, type UpstreamEnv, type UpstreamStatus } from "./upstream.js";
 import { originalArguments, safeInputSchema } from "./schema-names.js";
 import { nullLogger, type Logger } from "./log.js";
-import { DEFAULT_GUARD, actionKind, knownRead, offersAction, type ActionKind, type Activity } from "./guard.js";
+import { DEFAULT_GUARD, aboutAction, actionKind, knownRead, offersAction, type ActionKind, type Activity } from "./guard.js";
 import { BOARD_CHECK_MS, askBoard, reportToBoard } from "./board.js";
 import { chooseClient, resultLabel } from "./which-client.js";
 import { neverMessage, onNeverList } from "./never.js";
@@ -680,7 +680,9 @@ export class Gateway {
     const shown = hits.length ? hits : all;
     const whose = notActive ? `${client.name} (not the active client; the active client is ${active?.name ?? "none"})` : `${client.name} (the active client)`;
     const header = hits.length || !words.length ? `Tools for ${whose}:` : `No ${client.name} tool matched "${query}", so here are all of them, for ${whose}:`;
-    const list = shown.map((t) => ({ name: t.name, description: t.description, arguments: t.inputSchema }));
+    // Judged by the action's own name: the connection's id in front of it says nothing about what it does.
+    const ownName = (name: string) => name.slice(name.indexOf(TOOL_PREFIX_SEPARATOR) + TOOL_PREFIX_SEPARATOR.length);
+    const list = shown.map((t) => ({ name: t.name, description: t.description, arguments: t.inputSchema, ...aboutAction({ name: ownName(t.name), annotations: t.annotations }) }));
     const problems = this.problemsOf(client.id);
     return {
       content: [
