@@ -41,6 +41,13 @@ const toolsByService: Record<string, Tool[]> = {
       annotations: { readOnlyHint: true },
     },
   ],
+  // For what search says about each action: marked as looking, marked as changing, unmarked, and marked against its name.
+  desk: [
+    { name: "list_tickets", description: "List tickets.", inputSchema: { type: "object", properties: {} }, annotations: { title: "Tickets", readOnlyHint: true, openWorldHint: false } },
+    { name: "close_ticket", description: "Close a ticket.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true } },
+    { name: "find_people", description: "Find people.", inputSchema: { type: "object", properties: {} } },
+    { name: "delete_ticket", description: "Delete a ticket.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
+  ],
   // For the per-client guard: one tool that looks, one that changes, one that deletes. No
   // annotations on purpose: most servers don't send them, so the names have to be enough.
   crm: [

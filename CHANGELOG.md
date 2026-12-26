@@ -4,6 +4,12 @@ What's new in each version of Ringkeeper Connect, in plain words. A release's pa
 shows its section under "What's new". Versions before 0.2.0-beta.16 are described on their
 [release pages](https://github.com/alexyushkin/ringkeeper-connect/releases).
 
+## Next
+
+- When an AI app searches a client's tools, the list now also says whether each action only looks
+  something up or changes something, so apps such as Ringkeeper Agents can ask you less often.
+  What is allowed, asked about or blocked stays the same.
+
 ## 0.2.29
 
 - **Never run these** shows "Untick all" only when something is ticked.
