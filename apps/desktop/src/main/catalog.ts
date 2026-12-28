@@ -361,7 +361,9 @@ export class CatalogActions {
     const conn = this.deps.store.view(clientId)?.connections.find((c) => c.id === connectionId);
     const option = conn ? this.builtInOption(conn as { kind: string; command?: string; args?: string[] }, true) : undefined;
     // Only a tool that can be tested is tested (a new Meta token, a changed mail server).
-    if (!option?.check) return this.editBuiltIn(clientId, connectionId, name, access, keys);
+    // Unticking something (Allow sending) takes a power away: it's saved even when the vendor can't be asked or refuses.
+    const onlyUnticks = Object.entries(typed).every(([id, v]) => v === "off" && option?.fields.some((f) => f.id === id && f.tick));
+    if (!option?.check || onlyUnticks) return this.editBuiltIn(clientId, connectionId, name, access, keys);
     const r = await this.testKey("", "", typed, { clientId, connectionId });
     if (!r.ok && r.reached) throw new CatalogActionError(r.message);
     return this.editBuiltIn(clientId, connectionId, name, access, keys, r.ok ? r.expiresAt : undefined);

@@ -18,7 +18,7 @@ describe("the catalog data", () => {
         "mollie", "paddle", "gocardless", "meta_ads", "pipeboard", "google", "microsoft",
         "google_gmail", "google_drive", "google_calendar", "google_docs", "google_sheets", "google_slides", "google_chat", "google_tasks",
         "tiktok_ads", "ahrefs", "semrush", "brevo", "kit", "mailerlite", "buffer", "intercom", "typeform", "jotform", "tally", "fireflies",
-        "hootsuite", "metricool", "customerio", "similarweb", "dataforseo", "instantly", "lemlist", "hunter", "granola", "otter", "todoist", "vapi",
+        "hootsuite", "metricool", "customerio", "similarweb", "dataforseo", "instantly", "lemlist", "hunter", "granola", "otter", "todoist", "clickup", "vapi",
         "vercel", "hubspot", "asana", "namecheap", "social", "email_imap",
       ].sort(),
     );
@@ -164,6 +164,16 @@ describe("the catalog data", () => {
     for (const id of ["instantly", "lemlist", "hunter"]) expect(findService(id)!.notes!.join(" "), id).toMatch(/real (cold )?(email|outreach)/);
     for (const id of ["hootsuite", "metricool"]) expect(findService(id)!.notes!.join(" "), id).toMatch(/publish|schedule posts/);
     for (const id of ["similarweb", "dataforseo", "hunter"]) expect(findService(id)!.notes!.join(" "), id).toMatch(/credits|paid for/);
+  });
+
+  it("ClickUp signs in at the address its docs give, is marked Beta, and says what it can do and its limits", () => {
+    const s = findService("clickup")!;
+    expect(s.beta).toBe(true);
+    expect(buildConnection("clickup", "oauth", {})).toMatchObject({ kind: "remote", url: "https://mcp.clickup.com/mcp", auth: "oauth", fields: [] });
+    const notes = s.notes!.join(" ");
+    expect(notes).toMatch(/only sees this client's workspace/);
+    expect(notes).toMatch(/100 on the free plan/);
+    expect(notes).toMatch(/can't be undone.*Never run these/);
   });
 
   it("gives every key a place to find it", () => {

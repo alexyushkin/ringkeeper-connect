@@ -1,5 +1,5 @@
 // Email (IMAP): building a draft as a proper email, and saving, listing and deleting drafts in a
-// stand-in mailbox. It can only ever keep drafts: nothing here can send.
+// stand-in mailbox. Sending, off unless the person allows it, is in email-sending.test.ts.
 import fs from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -249,7 +249,7 @@ describe("Email (IMAP) in a mailbox", () => {
 });
 
 describe("what the tool is", () => {
-  it("has these actions only, none of them sending, each the right kind for the client's rules", () => {
+  it("has these actions only until sending is allowed, none of them sending, each the right kind for the client's rules", () => {
     expect(SERVICES["email-imap"]).toBe(emailImap);
     expect(allowedTools(emailImap, new Set()).map((t) => t.name)).toEqual([
       "list_folders", "list_messages", "search_messages", "read_message", "draft_reply", "save_draft", "list_drafts", "delete_draft",
@@ -261,11 +261,11 @@ describe("what the tool is", () => {
     expect(actionKind({ name: "delete_draft" })).toBe("delete");
   });
 
-  it("has no way to send: no outgoing mail server or send command anywhere in its code", () => {
+  it("talks to an outgoing mail server in one place only, which service.ts uses only where sending is allowed", () => {
     const dir = resolve("packages/tools/src/email");
-    for (const file of fs.readdirSync(dir)) {
+    for (const file of fs.readdirSync(dir).filter((f) => f !== "smtp.ts")) {
       const code = fs.readFileSync(join(dir, file), "utf8").replace(/\/\/.*$/gm, "");
-      expect(code).not.toMatch(/smtp|nodemailer|sendmail|\b(465|587)\b|port\W{1,4}25\b|MAIL FROM|RCPT TO/i);
+      expect(code, file).not.toMatch(/nodemailer|sendmail|MAIL FROM|RCPT TO/);
     }
   });
 
@@ -275,13 +275,13 @@ describe("what the tool is", () => {
     expect(service.name).toBe("Email (IMAP)");
     // Reading and replies were tried on a real Private Email mailbox on 2026-12-08, so no longer Beta.
     expect(service.beta).toBeUndefined();
-    expect(service.notes!.join(" ")).toMatch(/can't send email/);
+    expect(service.notes!.join(" ")).toMatch(/can't send email unless you tick "Allow sending"/);
     const option = service.options[0]!;
     expect(option).toMatchObject({ kind: "local", command: "ringkeeper-tools", args: ["email-imap"], check: "imap-login" });
-    expect(option.presets).toEqual([{ label: "Private Email (Namecheap)", values: { IMAP_HOST: "mail.privateemail.com", IMAP_PORT: "993", IMAP_SSL: "on" } }]);
+    expect(option.presets).toEqual([{ label: "Private Email (Namecheap)", values: { IMAP_HOST: "mail.privateemail.com", IMAP_PORT: "993", IMAP_SSL: "on", SMTP_HOST: "mail.privateemail.com", SMTP_PORT: "465" } }]);
     expect(option.fields.find((f) => f.id === "EMAIL_APP_PASSWORD")).toMatchObject({ secret: true, required: true });
     const settings = optionSettings(option, { IMAP_HOST: "mail.privateemail.com", EMAIL_ADDRESS: "alex@permits.llc", EMAIL_APP_PASSWORD: "x" });
-    expect(settings).toEqual({ IMAP_HOST: "mail.privateemail.com", IMAP_PORT: "993", IMAP_SSL: "on", EMAIL_ADDRESS: "alex@permits.llc", EMAIL_NAME: "", EMAIL_APP_PASSWORD: "x", DRAFTS_FOLDER: "" });
+    expect(settings).toEqual({ IMAP_HOST: "mail.privateemail.com", IMAP_PORT: "993", IMAP_SSL: "on", EMAIL_ADDRESS: "alex@permits.llc", EMAIL_NAME: "", EMAIL_APP_PASSWORD: "x", DRAFTS_FOLDER: "", EMAIL_SENDING: "off", SMTP_HOST: "", SMTP_PORT: "465" });
     expect(() => optionSettings(option, { IMAP_HOST: "h", EMAIL_ADDRESS: "a@b.co", EMAIL_APP_PASSWORD: "x", IMAP_SSL: "maybe" })).toThrow(/Choose one of the options/);
     // The address check takes any plain address (0.2.20's refused one with an "s" before the @).
     const address = new RegExp(option.fields.find((f) => f.id === "EMAIL_ADDRESS")!.pattern!);

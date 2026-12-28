@@ -66,6 +66,7 @@ const SERVICES: Array<Service & { match: RegExp }> = [
   { id: "vapi", label: "Vapi", match: /\bvapi\b/i },
   { id: "customerio", label: "Customer.io", match: /customer\.io|customerio/i },
   { id: "dropbox", label: "Dropbox", match: /dropbox/i },
+  { id: "clickup", label: "ClickUp", match: /clickup/i },
   { id: "todoist", label: "Todoist", match: /todoist/i },
   { id: "similarweb", label: "Similarweb", match: /similarweb/i },
   { id: "dataforseo", label: "DataForSEO", match: /dataforseo/i },

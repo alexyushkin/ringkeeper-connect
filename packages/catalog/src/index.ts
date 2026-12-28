@@ -23,6 +23,10 @@ export interface CatalogField {
   choices?: Array<{ value: string; label: string }>;
   /** Filled in to begin with, and used when left empty. */
   default?: string;
+  /** Shown as one tick box: "on" when ticked, "off" when not. Its choices are exactly those, off to begin with. */
+  tick?: true;
+  /** Shown only while this tick box is ticked (the outgoing mail server, with "Allow sending"). */
+  onlyWith?: string;
 }
 
 interface OptionBase {
@@ -206,6 +210,10 @@ export function validateCatalog(c: Catalog): string[] {
       for (const f of o.fields) {
         if (f.where && !f.where.url.startsWith("https://")) problems.push(`${s.id}/${o.id}/${f.id}: link must be https`);
         if (f.choices && (!f.choices.length || (f.default !== undefined && !f.choices.some((c) => c.value === f.default)))) problems.push(`${s.id}/${o.id}/${f.id}: its default must be one of its choices`);
+        if (f.tick && (f.choices?.map((c) => c.value).join() !== "on,off" || f.default !== "off")) problems.push(`${s.id}/${o.id}/${f.id}: a tick box is on or off, and off to begin with`);
+        if (f.onlyWith && !o.fields.some((x) => x.id === f.onlyWith && x.tick)) problems.push(`${s.id}/${o.id}/${f.id}: ${f.onlyWith} isn't a tick box here`);
+        // It may be hidden, so an empty one can't stop the form from being saved.
+        if (f.onlyWith && f.required) problems.push(`${s.id}/${o.id}/${f.id}: a field that may be hidden can't be required`);
         if (f.choices && f.secret) problems.push(`${s.id}/${o.id}/${f.id}: a choice can't be secret`);
         for (const r of [f.pattern, ...(f.reject ?? []).map((x) => x.pattern)]) {
           if (!r) continue;

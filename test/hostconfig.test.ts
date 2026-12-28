@@ -280,6 +280,7 @@ describe("bringing connections in", () => {
       ["https://mcp.granola.ai/mcp", "granola"],
       ["https://mcp.otter.ai/mcp", "otter"],
       ["https://ai.todoist.net/mcp", "todoist"],
+      ["https://mcp.clickup.com/mcp", "clickup"],
       ["https://mcp.vapi.ai/mcp", "vapi"],
     ] as const) expect(detectService("x", { url })?.id, url).toBe(id);
     // Namecheap has only community programs, run with npx.
