@@ -9,6 +9,8 @@ import { AppsSection, FoundBanner, Setup } from "./Setup";
 import { AddFromCatalog, SignIn } from "./Catalog";
 import { SocialAccounts } from "./Social";
 import { KeyTest, keyExpiryWarning } from "./KeyTest";
+import { TickField } from "./TickField";
+import { shownFields } from "./shown-fields";
 import { CLIENT_SEARCH_FROM } from "./search";
 import { Help } from "./Help";
 import { ClientSafety } from "./ClientSafety";
@@ -1117,9 +1119,10 @@ function BuiltInDialog(props: { client: ClientView; conn: ConnectionView; onClos
           <span>Name</span>
           <input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
         </label>
-        {option?.fields.map((f) => {
+        {shownFields(option?.fields ?? [], (id) => keys[id] ?? conn.fields.find((x) => x.name === id && !x.secret)?.value).map((f) => {
           // A key is never shown: empty keeps the saved one. A plain setting shows what's saved.
           const saved = conn.fields.find((x) => x.name === f.id && !x.secret)?.value ?? "";
+          if (f.tick) return <TickField key={f.id} field={f} on={(keys[f.id] ?? saved) === "on"} onChange={(on) => setKeys((k) => ({ ...k, [f.id]: on ? "on" : "off" }))} />;
           const value = keys[f.id] ?? (f.secret ? "" : saved);
           const set = (v: string) => setKeys((k) => ({ ...k, [f.id]: v }));
           return (

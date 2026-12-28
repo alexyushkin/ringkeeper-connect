@@ -6,7 +6,8 @@ Ringkeeper. It's now built there (services/passes.py `for_call`, migration 0046,
 "AI apps may use this client without switching" setting, docs/passes.md), with two changes
 from the plan below: Ringkeeper has no archived clients, so only unknown ones are refused; and
 a client with several projects is used through its default project, if it has one. Connect's
-Email (IMAP) now comes over to Ringkeeper as a Mailbox set to Drafts only.
+Email (IMAP) now comes over to Ringkeeper as a Mailbox set to Drafts only (also
+when "Allow sending" is ticked in Connect: Ringkeeper has its own setting for that).
 
 ## How Ringkeeper works today
 

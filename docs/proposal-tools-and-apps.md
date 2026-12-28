@@ -161,8 +161,8 @@ Intuit, Xero, HubSpot and Salesforce require.
 | Gmail, Calendar, Drive, Sheets | Google's own servers (developer preview) | A Google Cloud project, plus the Workspace preview program. Gmail can only draft, not send |
 | Google Ads, Analytics (GA4) | Google's own programs (`google-ads-mcp`, `analytics-mcp`) | A Google Cloud sign-in; Ads also needs a developer token |
 
-Three more need the vendor to approve this app once, not the user: **Vercel**, **ClickUp** and
-**Square's** hosted server. Vercel, and soon Canva, also accept a newer sign-in method, client ID
+Two more need the vendor to approve this app once, not the user: **Vercel** and **Square's**
+hosted server. Vercel, and soon Canva, also accept a newer sign-in method, client ID
 metadata documents ("CIMD"), where the app's ID is a page we host. Supporting CIMD covers Vercel
 and keeps Canva, Pipedrive, Clerk, Cal.com and Trello working as they drop self-registration.
 
@@ -349,7 +349,7 @@ Dialpad, Sprout Social, Coda, Gusto.
 Zoom, Box, Wrike, Jobber, Salesforce (per org, by an admin).
 
 **Not now:** Square and Quo/OpenPhone (served at `/sse`; our sign-in doesn't cover that kind yet),
-ClickUp (docs say open, users report refusals: test), ActiveCampaign and Zoho CRM (a per-account
+ActiveCampaign and Zoho CRM (a per-account
 address that holds the key), Freshdesk (key, per subdomain), Figma (closed list), QuickBooks and
 Mailchimp campaigns (closed), Google Ads (self-hosted only), LinkedIn Ads and Constant Contact
 (none), Gusto, Ramp, Brex and Mercury (payroll and money movement), Replit (address unresolved).
@@ -357,7 +357,13 @@ Mailchimp campaigns (closed), Google Ads (self-hosted only), LinkedIn Ads and Co
 **Batch 2, added in 0.2.3 (vendor pages read 2026-11-20).** Added: Hootsuite (at `/perch`, its
 publishing server; its pages don't list `/mcp`), Metricool, Customer.io, Similarweb, DataForSEO (at
 `/v3/mcp`, the address its pages give), Instantly (key recommended: its pages document only a key),
-lemlist, Hunter, Granola, Otter, Todoist, Vapi. Held back:
+lemlist, Hunter, Granola, Otter, Todoist, Vapi.
+
+**ClickUp, added after 0.2.31 (docs and server read 2026-12-28).** Its docs take any app that signs in
+the standard way, and its server offers registration, so it's no longer held back. Tried
+the same day with a real account: it signed in and read the workspace. Limits per person in 24 hours: Free 100, Unlimited 300, Business 1,000, more above.
+
+Held back from batch 2:
 
 - **Smartlead:** its pages document only an older address with the key in it, for Claude Desktop.
 - **Dropbox:** says automatic registration is for a trusted list of AI apps; ask Dropbox to add us.

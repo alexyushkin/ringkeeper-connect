@@ -466,6 +466,9 @@ p.muted {
   max-height: 280px;
   overflow-y: auto;
 }
+.choice.access.one {
+  grid-template-columns: 1fr;
+}
 .choice.access legend {
   grid-column: 1 / -1;
 }

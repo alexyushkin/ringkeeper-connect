@@ -18,7 +18,7 @@ describe("the catalog data", () => {
         "mollie", "paddle", "gocardless", "meta_ads", "pipeboard", "google", "microsoft",
         "google_gmail", "google_drive", "google_calendar", "google_docs", "google_sheets", "google_slides", "google_chat", "google_tasks",
         "tiktok_ads", "ahrefs", "semrush", "brevo", "kit", "mailerlite", "buffer", "intercom", "typeform", "jotform", "tally", "fireflies",
-        "hootsuite", "metricool", "customerio", "similarweb", "dataforseo", "instantly", "lemlist", "hunter", "granola", "otter", "todoist", "vapi",
+        "hootsuite", "metricool", "customerio", "similarweb", "dataforseo", "instantly", "lemlist", "hunter", "granola", "otter", "todoist", "clickup", "vapi",
         "vercel", "hubspot", "asana", "namecheap", "social", "email_imap",
       ].sort(),
     );
@@ -34,7 +34,7 @@ describe("the catalog data", () => {
   it("puts every tool in a known group, and marks the ones not yet tried with a real sign-in as Beta", () => {
     for (const s of catalog.services) expect(GROUPS, s.id).toContain(s.group);
     const proven = catalog.services.filter((s) => !s.beta).map((s) => s.id).sort();
-    expect(proven).toEqual(["airtable", "calcom", "elevenlabs", "email_imap", "github", "n8n", "namecheap", "neon", "netlify", "notion", "stripe", "supabase", "twilio", "upwork"]);
+    expect(proven).toEqual(["airtable", "calcom", "clickup", "elevenlabs", "email_imap", "github", "n8n", "namecheap", "neon", "netlify", "notion", "stripe", "supabase", "twilio", "upwork"]);
   });
 
   it("uses only https vendor servers that sign in by themselves, or keys, or the client's own address", () => {
@@ -164,6 +164,15 @@ describe("the catalog data", () => {
     for (const id of ["instantly", "lemlist", "hunter"]) expect(findService(id)!.notes!.join(" "), id).toMatch(/real (cold )?(email|outreach)/);
     for (const id of ["hootsuite", "metricool"]) expect(findService(id)!.notes!.join(" "), id).toMatch(/publish|schedule posts/);
     for (const id of ["similarweb", "dataforseo", "hunter"]) expect(findService(id)!.notes!.join(" "), id).toMatch(/credits|paid for/);
+  });
+
+  it("ClickUp signs in at the address its docs give (tried with a real account on 2026-12-28), and says what it can do and its limits", () => {
+    const s = findService("clickup")!;
+    expect(buildConnection("clickup", "oauth", {})).toMatchObject({ kind: "remote", url: "https://mcp.clickup.com/mcp", auth: "oauth", fields: [] });
+    const notes = s.notes!.join(" ");
+    expect(notes).toMatch(/only sees this client's workspace/);
+    expect(notes).toMatch(/100 on the free plan/);
+    expect(notes).toMatch(/can't be undone.*Never run these/);
   });
 
   it("gives every key a place to find it", () => {

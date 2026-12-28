@@ -4,6 +4,22 @@ What's new in each version of Ringkeeper Connect, in plain words. A release's pa
 shows its section under "What's new". Versions before 0.2.0-beta.16 are described on their
 [release pages](https://github.com/alexyushkin/ringkeeper-connect/releases).
 
+## Unreleased
+
+- **Email (IMAP) can send, if you allow it.** Tick the new **Allow sending** box when you add a
+  mailbox, or with Edit on one you already have. The AI can then send new emails, replies and
+  saved drafts by itself, without you opening Drafts. It's off until you tick it, so the mailboxes
+  you have now still can't send.
+  - A sent email goes out right away and can't be taken back. A copy goes in Sent.
+  - The outgoing mail server is found automatically, and uses the same address and app password.
+    Test connection checks it too, without sending anything. Private Email: turn on SMTP under
+    Settings > Connect third-party apps in its webmail.
+  - If any address is refused, it goes to no one. If the connection breaks at the last moment, the
+    AI is told it may have gone out, so that it doesn't send it twice.
+  - A client set to "Look only" still can't send.
+- **New: ClickUp.** Sign in with the client's ClickUp account to work with its tasks, docs,
+  comments, chat and time tracking. ClickUp's free plan allows 100 actions a day.
+
 ## 0.2.31
 
 - **Sign in shows for more tools added by web address.** Some services answer the first question

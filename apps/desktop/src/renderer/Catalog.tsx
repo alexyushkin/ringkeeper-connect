@@ -3,6 +3,8 @@ import { EVERY_CLIENT_ID, NOT_APPROVED, ONLY_KNOWN, VENDOR_LABEL, type CatalogSe
 import { pickerGroups } from "./tool-order";
 import { OwnApps } from "./OwnApps";
 import { KeyTest } from "./KeyTest";
+import { TickField } from "./TickField";
+import { shownFields } from "./shown-fields";
 import { SocialAccounts } from "./Social";
 
 type Run = <T>(p: Promise<Result<T>>) => Promise<{ value: T } | null>;
@@ -282,7 +284,9 @@ function ServiceForm(props: {
         </div>
       ) : null}
 
-      {option.fields.map((f) => (
+      {shownFields(option.fields, (id) => answers[id]).map((f) => f.tick ? (
+        <TickField key={f.id} field={f} on={answers[f.id] === "on"} onChange={(on) => setAnswers((a) => ({ ...a, [f.id]: on ? "on" : "off" }))} />
+      ) : (
         <div className="field" key={f.id}>
           <label htmlFor={`f-${f.id}`}>
             <span>{f.label}</span>

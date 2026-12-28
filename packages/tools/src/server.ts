@@ -5,8 +5,8 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } fr
 import { ToolError, type BuiltinService, type ToolContext } from "./types.js";
 
 /** Tools this account may use: any one of the access keys a tool lists was ticked (as Ringkeeper's _need). */
-export function allowedTools(service: BuiltinService, access: Set<string>) {
-  return service.tools.filter((t) => !t.needs.length || t.needs.some((n) => access.has(n)));
+export function allowedTools(service: BuiltinService, access: Set<string>, env: Record<string, string | undefined> = {}) {
+  return service.tools.filter((t) => (!t.needs.length || t.needs.some((n) => access.has(n))) && (!t.offered || t.offered(env)));
 }
 
 function asText(value: unknown): string {
@@ -38,7 +38,7 @@ async function askThroughClient(server: Server, message: string): Promise<boolea
 }
 
 export function createToolServer(service: BuiltinService, access: Set<string>, ctx: ToolContext): Server {
-  const tools = allowedTools(service, access);
+  const tools = allowedTools(service, access, ctx.env);
   const server = new Server({ name: `ringkeeper-${service.id}`, version: "1.0.0" }, { capabilities: { tools: {} } });
   if (!ctx.approve) ctx = { ...ctx, approve: (message) => askThroughClient(server, message) };
   server.setRequestHandler(ListToolsRequestSchema, async () => ({

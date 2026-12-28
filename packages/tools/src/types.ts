@@ -27,6 +27,8 @@ export interface BuiltinTool {
   needs: string[];
   /** It asks the person itself, in plain words, before it deletes (the gateway then doesn't ask too). */
   asksFirst?: true;
+  /** Offered only when the connection's own settings allow it (sending email, off unless ticked). Left out: always. */
+  offered?: (env: Record<string, string | undefined>) => boolean;
   /** Returns what the AI sees: text, or a value shown as JSON. Throw ToolError for a plain-language failure. */
   run(args: Record<string, unknown>, ctx: ToolContext): Promise<unknown>;
 }

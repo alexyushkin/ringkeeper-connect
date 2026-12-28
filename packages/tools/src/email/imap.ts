@@ -1,7 +1,7 @@
 // A small IMAP client (RFC 9051 / 3501), just enough to read mail and keep drafts: sign in, list
 // folders, search and read messages without marking them read, save a message into Drafts, and
-// delete one message from it. IMAP is for reading and filing mail; it has no way to send any,
-// and nothing here talks to an outgoing mail server.
+// delete one message from it. IMAP is for reading and filing mail; it has no way to send any
+// (that's smtp.ts, used only when the person allowed sending).
 import net from "node:net";
 import tls from "node:tls";
 import { ToolError } from "../types.js";
@@ -280,7 +280,7 @@ export class ImapConnection {
    * `cmd` is where one of `literals` goes (sent as a literal: its size, then its bytes, after
    * the server's go-ahead unless it takes them straight away).
    */
-  async command(cmd: string, opts: { literals?: string[]; secret?: boolean } = {}): Promise<{ untagged: Untagged[]; status: string }> {
+  async command(cmd: string, opts: { literals?: Array<string | Buffer>; secret?: boolean } = {}): Promise<{ untagged: Untagged[]; status: string }> {
     const tag = `R${++this.tagCount}`;
     const literals = opts.literals ?? [];
     const pieces = cmd.split("{}");
@@ -288,7 +288,8 @@ export class ImapConnection {
     const untagged: Untagged[] = [];
     let out = `${tag} ${pieces[0]}`;
     for (let i = 0; i < literals.length; i++) {
-      const lit = Buffer.from(literals[i]!, "utf8");
+      const given = literals[i]!;
+      const lit = Buffer.isBuffer(given) ? given : Buffer.from(given, "utf8");
       const nonSync = this.capabilities.has("LITERAL+") || (this.capabilities.has("LITERAL-") && lit.length <= 4096);
       this.socket.write(`${out}{${lit.length}${nonSync ? "+" : ""}}${CRLF}`);
       if (!nonSync) {
@@ -337,7 +338,7 @@ export class ImapConnection {
   }
 
   /** Saves a message into a folder with these flags; the new message's UID when the server says (UIDPLUS). */
-  async append(rawName: string, flags: string[], message: string): Promise<{ uidValidity?: number; uid?: number }> {
+  async append(rawName: string, flags: string[], message: string | Buffer): Promise<{ uidValidity?: number; uid?: number }> {
     const { status } = await this.command(`APPEND ${quoted(rawName) ?? `"${rawName}"`} (${flags.join(" ")}) {}`, { literals: [message] });
     const m = /\[APPENDUID (\d+) (\d+)\]/i.exec(status);
     return m ? { uidValidity: Number(m[1]), uid: Number(m[2]) } : {};

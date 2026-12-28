@@ -1379,16 +1379,16 @@
       "id": "email_imap",
       "name": "Email (IMAP)",
       "group": "Marketing and email",
-      "description": "Read and search a mailbox, and save drafts (new emails and replies) for you to review and send yourself. It can't send email.",
+      "description": "Read and search a mailbox, and save drafts (new emails and replies) for you to review. It sends email only if you allow it.",
       "tags": [
-        "Can't send"
+        "Sends only if you allow"
       ],
       "notes": [
-        "It can't send email. The AI can read and search the mailbox and save drafts (new emails and replies) into its Drafts folder; you review each one and send it from your own mail app.",
-        "Reading never marks a message as read, and nothing outside the Drafts folder is ever changed, moved or deleted. Attachments are listed by name and size only, never opened.",
+        "The AI can read and search the mailbox and save drafts (new emails and replies) into its Drafts folder; you review each one and send it from your own mail app. It can't send email unless you tick \"Allow sending\" below.",
+        "Reading never marks a message as read, and nothing outside the Drafts folder is ever changed, moved or deleted (with sending allowed, a copy of each sent email is added to Sent). Attachments are listed by name and size only, never opened.",
         "It works with any mailbox you can open with an email app (IMAP), on this computer, so it reaches mail servers the cloud can't. Use an app password if your mail provider offers one.",
-        "Private Email (Namecheap): turn on IMAP under Settings > Connect third-party apps in Private Email webmail before Test connection.",
-        "The AI can delete a draft it names (Ringkeeper Connect asks you first, unless this client works freely). It only deletes messages in the Drafts folder that are marked as drafts. On a client set to Look only, it can read mail but not save drafts."
+        "Private Email (Namecheap): turn on IMAP under Settings > Connect third-party apps in Private Email webmail before Test connection, and SMTP there too if you allow sending.",
+        "The AI can delete a draft it names (Ringkeeper Connect asks you first, unless this client works freely). It only deletes messages in the Drafts folder that are marked as drafts. On a client set to Look only, it can read mail but not save drafts or send."
       ],
       "options": [
         {
@@ -1407,7 +1407,10 @@
             "EMAIL_ADDRESS": "{{EMAIL_ADDRESS}}",
             "EMAIL_NAME": "{{EMAIL_NAME}}",
             "EMAIL_APP_PASSWORD": "{{EMAIL_APP_PASSWORD}}",
-            "DRAFTS_FOLDER": "{{DRAFTS_FOLDER}}"
+            "DRAFTS_FOLDER": "{{DRAFTS_FOLDER}}",
+            "EMAIL_SENDING": "{{EMAIL_SENDING}}",
+            "SMTP_HOST": "{{SMTP_HOST}}",
+            "SMTP_PORT": "{{SMTP_PORT}}"
           },
           "check": "imap-login",
           "presets": [
@@ -1416,7 +1419,9 @@
               "values": {
                 "IMAP_HOST": "mail.privateemail.com",
                 "IMAP_PORT": "993",
-                "IMAP_SSL": "on"
+                "IMAP_SSL": "on",
+                "SMTP_HOST": "mail.privateemail.com",
+                "SMTP_PORT": "465"
               }
             }
           ],
@@ -1483,6 +1488,42 @@
               "label": "Drafts folder",
               "placeholder": "Found automatically",
               "help": "Leave empty: Ringkeeper Connect asks the mail server which folder holds drafts. Type a name only if it picks the wrong one."
+            },
+            {
+              "id": "EMAIL_SENDING",
+              "label": "Allow sending",
+              "tick": true,
+              "default": "off",
+              "choices": [
+                {
+                  "value": "on",
+                  "label": "On"
+                },
+                {
+                  "value": "off",
+                  "label": "Off"
+                }
+              ],
+              "help": "The AI can then send emails, replies and saved drafts from this mailbox by itself. They go out right away, without waiting for you in Drafts, and can't be taken back. Leave it off to review and send each one yourself."
+            },
+            {
+              "id": "SMTP_HOST",
+              "label": "Outgoing mail server (SMTP)",
+              "onlyWith": "EMAIL_SENDING",
+              "placeholder": "Found automatically",
+              "help": "Leave empty for most providers: Ringkeeper Connect uses the usual name next to the mail server above. It signs in with the same address and app password. Private Email: turn on SMTP first, in the same place as IMAP.",
+              "pattern": "^[A-Za-z0-9.-]+$",
+              "patternHint": "Type just the outgoing server's name, like smtp.example.com."
+            },
+            {
+              "id": "SMTP_PORT",
+              "label": "Outgoing port",
+              "onlyWith": "EMAIL_SENDING",
+              "default": "465",
+              "placeholder": "465",
+              "help": "Usually 465. Some providers use 587.",
+              "pattern": "^[0-9]{1,5}$",
+              "patternHint": "The port is a number, usually 465 or 587."
             }
           ]
         }
@@ -1982,6 +2023,31 @@
           "kind": "remote",
           "auth": "oauth",
           "url": "https://mcp.otter.ai/mcp",
+          "fields": []
+        }
+      ]
+    },
+    {
+      "id": "clickup",
+      "name": "ClickUp",
+      "group": "Work and projects",
+      "description": "Work with the client's ClickUp tasks, docs, comments, chat and time tracking.",
+      "tags": [
+        "Free plan: 100 a day"
+      ],
+      "notes": [
+        "Sign in with a ClickUp account that only sees this client's workspace: the AI can use every workspace that account can open.",
+        "ClickUp limits how many actions each person gets in 24 hours: 100 on the free plan, 300 on Unlimited, 1,000 on Business, and more on bigger plans or with its AI add-on.",
+        "The AI can comment, send chat messages and assign tasks as the person who signed in, and ClickUp tells the people involved. It can also delete tasks and comments, and merge tasks, which can't be undone. To rule that out, use \"Never run these\" in the tool's More menu."
+      ],
+      "options": [
+        {
+          "id": "oauth",
+          "label": "Sign in with ClickUp",
+          "recommended": true,
+          "kind": "remote",
+          "auth": "oauth",
+          "url": "https://mcp.clickup.com/mcp",
           "fields": []
         }
       ]

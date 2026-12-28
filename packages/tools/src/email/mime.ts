@@ -1,5 +1,5 @@
-// Builds a draft as a proper email message (RFC 5322 with MIME), ready to be saved into a
-// Drafts folder. Nothing here sends anything: it only makes the text of a message.
+// Builds an email as a proper message (RFC 5322 with MIME), ready to be saved into a Drafts
+// folder or, where the person allowed it, sent. Nothing here sends anything: it only makes text.
 import { randomUUID } from "node:crypto";
 import { domainToASCII } from "node:url";
 import { ToolError } from "../types.js";
@@ -195,7 +195,7 @@ export function buildDraft(input: DraftInput, now = new Date(), id: string = ran
   const to = parseRecipients(input.to, "To");
   const cc = parseRecipients(input.cc, "Cc");
   const bcc = parseRecipients(input.bcc, "Bcc");
-  if (!to.length && !cc.length && !bcc.length) throw new ToolError("Say who the draft is to: give at least one address in to.");
+  if (!to.length && !cc.length && !bcc.length) throw new ToolError("Say who the email is to: give at least one address in to.");
   const domain = from.address.slice(from.address.lastIndexOf("@") + 1);
   const messageId = `<${id}@${domain}>`;
   const date = rfc5322Date(now);
@@ -289,4 +289,23 @@ export function replyText(body: string, earlier: { who: string; date?: Date; tex
   const quoted = text ? text.split("\n").map((l) => (l.startsWith(">") ? `>${l}` : l ? `> ${l}` : ">")) : [];
   if (earlier.cut) quoted.push("> [The rest of the earlier message isn't included here.]");
   return `${mine}\n\n${said}\n${quoted.join("\n")}`;
+}
+
+/**
+ * A message with some headers taken out (folded lines included) and others put first. Its body,
+ * and every other header, stay byte for byte as they were.
+ */
+export function changeHeaders(raw: Buffer, drop: string[], add: string[] = []): Buffer {
+  const text = raw.toString("latin1").replace(/\r?\n/g, CRLF);
+  const end = text.indexOf(CRLF + CRLF);
+  const head = end < 0 ? text.replace(/(\r\n)+$/, "") : text.slice(0, end);
+  const rest = end < 0 ? CRLF + CRLF : text.slice(end);
+  const gone = new Set(drop.map((d) => d.toLowerCase()));
+  const kept: string[] = [];
+  let dropping = false;
+  for (const line of head.split(CRLF)) {
+    if (!/^[ \t]/.test(line)) dropping = gone.has(line.slice(0, Math.max(0, line.indexOf(":"))).trim().toLowerCase());
+    if (!dropping) kept.push(line);
+  }
+  return Buffer.from([...add, ...kept].join(CRLF) + rest, "latin1");
 }
