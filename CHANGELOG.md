@@ -4,7 +4,7 @@ What's new in each version of Ringkeeper Connect, in plain words. A release's pa
 shows its section under "What's new". Versions before 0.2.0-beta.16 are described on their
 [release pages](https://github.com/alexyushkin/ringkeeper-connect/releases).
 
-## Next
+## 0.2.31
 
 - **Sign in shows for more tools added by web address.** Some services answer the first question
   about their sign-in with a web page, and Ringkeeper Connect stopped looking there. It now tries
