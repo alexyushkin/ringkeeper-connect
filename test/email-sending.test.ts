@@ -171,8 +171,10 @@ describe("sending", () => {
   });
 
   it("never sends the password over a line that isn't encrypted to another computer", async () => {
+    // 0.0.0.0 reaches this computer on Windows, Mac and Linux, and the tool treats it as another
+    // one. (127.0.0.2 would too, but a Mac never answers there.)
     const { m, o } = await servers({ listen: "0.0.0.0" });
-    await expect(run("send_email", HELLO, env(m, o, { SMTP_HOST: "127.0.0.2" }))).rejects.toThrow(/password wasn't sent/);
+    await expect(run("send_email", HELLO, env(m, o, { SMTP_HOST: "0.0.0.0" }))).rejects.toThrow(/password wasn't sent/);
     expect(o.commands.some((c) => c.startsWith("AUTH"))).toBe(false);
   }, 20_000);
 });
