@@ -2035,7 +2035,6 @@
       "tags": [
         "Free plan: 100 a day"
       ],
-      "beta": true,
       "notes": [
         "Sign in with a ClickUp account that only sees this client's workspace: the AI can use every workspace that account can open.",
         "ClickUp limits how many actions each person gets in 24 hours: 100 on the free plan, 300 on Unlimited, 1,000 on Business, and more on bigger plans or with its AI add-on.",

@@ -17,7 +17,7 @@ shows its section under "What's new". Versions before 0.2.0-beta.16 are describe
   - If any address is refused, it goes to no one. If the connection breaks at the last moment, the
     AI is told it may have gone out, so that it doesn't send it twice.
   - A client set to "Look only" still can't send.
-- **New: ClickUp** (Beta). Sign in with the client's ClickUp account to work with its tasks, docs,
+- **New: ClickUp.** Sign in with the client's ClickUp account to work with its tasks, docs,
   comments, chat and time tracking. ClickUp's free plan allows 100 actions a day.
 
 ## 0.2.31

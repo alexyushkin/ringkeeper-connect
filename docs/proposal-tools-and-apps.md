@@ -360,8 +360,8 @@ publishing server; its pages don't list `/mcp`), Metricool, Customer.io, Similar
 lemlist, Hunter, Granola, Otter, Todoist, Vapi.
 
 **ClickUp, added after 0.2.31 (docs and server read 2026-12-28).** Its docs take any app that signs in
-the standard way, and its server offers registration, so it's no longer held back. Beta until a real
-sign-in is seen. Limits per person in 24 hours: Free 100, Unlimited 300, Business 1,000, more above.
+the standard way, and its server offers registration, so it's no longer held back. Tried
+the same day with a real account: it signed in and read the workspace. Limits per person in 24 hours: Free 100, Unlimited 300, Business 1,000, more above.
 
 Held back from batch 2:
 
