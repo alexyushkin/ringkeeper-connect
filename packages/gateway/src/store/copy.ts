@@ -26,6 +26,9 @@ interface CopyConnectionBase {
   never?: string[];
   /** The saved sign-in, as kept on the old computer. */
   signIn?: string;
+  /** Web connections: the client ID the service gave the user, and its secret. */
+  signInId?: string;
+  signInSecret?: string;
 }
 export type CopyConnection =
   | (CopyConnectionBase & { kind: "local"; command: string; args: string[] })
@@ -176,7 +179,7 @@ function isConnection(v: unknown): v is CopyConnection {
   if (!c || typeof c !== "object" || !str(c.id, 200) || !c.id || !str(c.name, 200) || !c.name) return false;
   if (!c.fields || typeof c.fields !== "object" || Array.isArray(c.fields) || !Object.values(c.fields).every(isField)) return false;
   if (c.auth !== undefined && c.auth !== "oauth") return false;
-  if (!optStr(c.oauthApp) || !optStr(c.scope) || !optStr(c.copiedFrom) || !(c.signIn === undefined || str(c.signIn, 200_000))) return false;
+  if (!optStr(c.oauthApp) || !optStr(c.scope) || !optStr(c.copiedFrom) || !optStr(c.signInId) || !optStr(c.signInSecret) || !(c.signIn === undefined || str(c.signIn, 200_000))) return false;
   if (c.actions !== undefined && !isActionChoice(c.actions)) return false;
   if (c.off !== undefined && c.off !== true) return false;
   if (c.environment !== undefined && !isConnectionEnv(c.environment)) return false;

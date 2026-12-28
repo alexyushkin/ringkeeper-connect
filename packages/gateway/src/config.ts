@@ -50,8 +50,11 @@ export interface RemoteConnectionConfig extends ConnectionBase {
   /** "sse" for older servers; Streamable HTTP otherwise. */
   transport?: "sse";
   headers?: Record<string, string>;
-  /** Signs in with OAuth; tokens live in the OAuth state store under this key. `app`: a registered app (Google, Microsoft); `scope`: permissions. */
-  oauth?: { key: string; app?: string; scope?: string };
+  /**
+   * Signs in with OAuth; tokens live in the OAuth state store under this key. `app`: a registered
+   * app (Google, Microsoft); `scope`: permissions; `clientId` and `clientSecret`: what the service gave the user.
+   */
+  oauth?: { key: string; app?: string; scope?: string; clientId?: string; clientSecret?: string };
   /** OAuth connection with no saved sign-in yet. */
   needsSignIn?: boolean;
 }
@@ -104,5 +107,5 @@ export function findClient(config: GatewayConfig, idOrName: string): ClientConfi
 
 /** Changes when anything that affects how the connection runs changes (including keys). In memory only. */
 export function connectionFingerprint(c: ConnectionConfig): string {
-  return JSON.stringify(c.kind === "remote" ? [c.kind, c.url, c.transport, c.headers, c.missingKeys, c.oauth?.key, c.oauth?.app, c.oauth?.scope, c.needsSignIn] : ["local", c.command, c.args, c.env, c.missingKeys, c.oauth?.key, c.oauth?.app, c.oauth?.scope, c.needsSignIn]);
+  return JSON.stringify(c.kind === "remote" ? [c.kind, c.url, c.transport, c.headers, c.missingKeys, c.oauth?.key, c.oauth?.app, c.oauth?.scope, c.needsSignIn, c.oauth?.clientId, c.oauth?.clientSecret] : ["local", c.command, c.args, c.env, c.missingKeys, c.oauth?.key, c.oauth?.app, c.oauth?.scope, c.needsSignIn]);
 }

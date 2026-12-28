@@ -28,6 +28,7 @@ function fakeWeb(opts: { status: number; registration?: boolean; prm?: boolean }
         authorization_endpoint: "https://auth.example.com/authorize",
         token_endpoint: "https://auth.example.com/token",
         response_types_supported: ["code"],
+        code_challenge_methods_supported: ["S256"],
         ...(opts.registration === false ? {} : { registration_endpoint: "https://auth.example.com/register" }),
       });
     }

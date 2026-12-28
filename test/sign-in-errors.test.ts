@@ -17,6 +17,7 @@ function web(withRegistration: boolean): typeof fetch {
         authorization_endpoint: "https://auth.example.com/authorize",
         token_endpoint: "https://auth.example.com/token",
         response_types_supported: ["code"],
+        code_challenge_methods_supported: ["S256"],
         ...(withRegistration ? { registration_endpoint: "https://auth.example.com/register" } : {}),
       });
     }

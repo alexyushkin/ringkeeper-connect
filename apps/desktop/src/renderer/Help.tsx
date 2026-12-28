@@ -73,6 +73,16 @@ export function Help(props: { hosts: HostView[]; onClose: () => void }) {
               allows it, so there's no key to make.
             </li>
             <li>
+              <strong>Something else</strong> adds any tool by its web address. If it wants a sign-in, leave the keys empty: <strong>Sign in</strong>{" "}
+              shows next to the tool once it's added, wherever the service allows it.
+            </li>
+            <li>
+              "It only lets in apps it already knows" means the service has to add Ringkeeper Connect itself first, so there's no Sign in to click.
+              Ask the service for a client ID. If it gives you one, open <strong>Edit</strong> on the tool, then{" "}
+              <strong>The service gave me a client ID</strong>: fill it in (and the client secret, if you got one), give the service the return
+              address shown there, save, and click Sign in. If it doesn't give out client IDs, the tool can't be used here.
+            </li>
+            <li>
               <strong>More… &gt; Choose actions</strong> on a tool picks which of its actions the AI gets: all, only the ones that read, or a few
               you choose. Some tools have hundreds; fewer make the AI quicker and better at picking. <strong>Turn off</strong> keeps a tool with
               its keys but stops offering it.

@@ -33,6 +33,7 @@ import {
 import { OWN_APP_LINKS, type ConnectionView } from "../shared/api.js";
 import { hasWorkspace, switchPlan } from "./google-switch.js";
 import { serviceOf } from "./help.js";
+import { switchToSignIn } from "./sign-in-finder.js";
 
 export class CatalogActionError extends Error {}
 
@@ -500,11 +501,15 @@ export class CatalogActions {
 
   async signIn(clientId: string, connectionId: string): Promise<void> {
     this.adoptApp(clientId, connectionId);
+    // A web connection with no key whose server turned out to want a sign-in.
+    const keyless = this.deps.store.view(clientId)?.connections.find((c) => c.id === connectionId);
+    if (keyless?.kind === "remote" && !keyless.auth && !keyless.fields.length) switchToSignIn(this.deps.store, clientId, keyless);
     const client = this.deps.store.view(clientId);
     const conn = client?.connections.find((c) => c.id === connectionId);
     if (!client || !conn || conn.auth !== "oauth")
       throw new StoreError("That connection doesn't use sign-in.");
-    const app = conn.oauthApp ? this.deps.apps?.[conn.oauthApp] : undefined;
+    // One of the user's own apps, or the client ID the service gave them for this connection.
+    const app = conn.oauthApp ? this.deps.apps?.[conn.oauthApp] : this.deps.store.signInApp(clientId, connectionId);
     if (conn.oauthApp?.includes(":") && !app)
       throw new CatalogActionError(
         `The ${vendorName(conn.oauthApp)} app ${conn.name} for ${client.name} signs in through isn't set up on this computer anymore. Add it again under "Your own apps", or remove this tool and add it again.`,

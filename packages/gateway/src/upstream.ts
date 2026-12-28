@@ -9,7 +9,20 @@ import { ElicitRequestSchema, ErrorCode, McpError, ToolListChangedNotificationSc
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { OAuthError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { ClientConfig, ConnectionConfig } from "./config.js";
-import { NeedsSignInError, StoredOAuthProvider, directAccessToken, type OAuthStateStore, type RegisteredApp } from "./oauth.js";
+import { InvalidClientError, UnauthorizedClientError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
+import {
+  NeedsSignInError,
+  ONLY_KNOWN,
+  StoredOAuthProvider,
+  appFromService,
+  clientIdRefused,
+  directAccessToken,
+  signInUnclear,
+  signInUnusable,
+  type OAuthStateStore,
+  type RegisteredApp,
+} from "./oauth.js";
+import { LoginCheckError, checkSignIn } from "./login-service.js";
 import { BUILTIN_TOOLS_COMMAND } from "./config.js";
 import { vendorName } from "./store/client-store.js";
 import { resolveLaunch, type BundledRuntimes } from "./runtimes.js";
@@ -110,6 +123,8 @@ export class Upstream {
   private retryTimer?: ReturnType<typeof setTimeout>;
   private stopped = false;
   private readonly secretsToRedact: string[];
+  /** The last start failed because the sign-in service couldn't be asked: tried again by itself. */
+  private loginUnclear = false;
   private oauth?: StoredOAuthProvider;
   /** Last lines the program printed, to explain a failed start (e.g. an offline download). */
   private stderrTail = "";
@@ -124,7 +139,10 @@ export class Upstream {
     private readonly env: UpstreamEnv = {},
   ) {
     const values = conn.kind === "remote" ? Object.values(conn.headers ?? {}) : Object.values(conn.env ?? {});
-    this.secretsToRedact = values.filter((v) => v.length >= 6);
+    // A client secret can also travel as part of a Basic sign-in, or encoded in a form.
+    const { clientId, clientSecret } = (conn.kind === "remote" ? conn.oauth : undefined) ?? {};
+    const secret = clientSecret ? [clientSecret, encodeURIComponent(clientSecret), Buffer.from(`${clientId}:${clientSecret}`).toString("base64")] : [];
+    this.secretsToRedact = [...values, ...secret].filter((v) => v.length >= 6);
     if (conn.missingKeys?.length) {
       this.status = "needs_key";
       this.error = `${conn.name} for ${owner.name} needs ${conn.missingKeys.join(" and ")}. Add it in Ringkeeper Connect under ${owner.name} > ${conn.name}.`;
@@ -183,8 +201,9 @@ export class Upstream {
       if (c.transport === "sse") {
         return new SSEClientTransport(new URL(c.url), { requestInit: { headers }, eventSourceInit: { fetch: (u, init) => fetch(u, { ...init, headers: { ...(init?.headers as Record<string, string>), ...headers } }) } });
       }
-      this.oauth = c.oauth && this.env.oauthStore ? new StoredOAuthProvider(this.env.oauthStore, c.oauth.key, c.oauth.app ? this.env.apps?.[c.oauth.app] : undefined) : undefined;
-      return new StreamableHTTPClientTransport(new URL(c.url), { requestInit: { headers }, ...(this.oauth ? { authProvider: this.oauth } : {}) });
+      const app = c.oauth?.app ? this.env.apps?.[c.oauth.app] : c.oauth?.clientId ? appFromService(c.oauth.clientId, c.oauth.clientSecret) : undefined;
+      this.oauth = c.oauth && this.env.oauthStore ? new StoredOAuthProvider(this.env.oauthStore, c.oauth.key, app, c.url) : undefined;
+      return new StreamableHTTPClientTransport(new URL(c.url), { requestInit: { headers }, ...(this.oauth ? { authProvider: this.oauth, fetch: this.oauth.fetch } : {}) });
     }
     const env: Record<string, string> = { ...(c.env ?? {}) };
     let command = c.command;
@@ -238,7 +257,7 @@ export class Upstream {
 
   /** The last start of a web-based tool failed because the network didn't answer. */
   private networkFailure(): boolean {
-    return this.conn.kind === "remote" && this.status === "error" && NETWORK_ERROR.test(this.lastStartError);
+    return this.conn.kind === "remote" && this.status === "error" && (this.loginUnclear || NETWORK_ERROR.test(this.lastStartError));
   }
 
   /** Try a web-based tool again in the background, so its message clears once the network is back. */
@@ -253,6 +272,7 @@ export class Upstream {
 
   private async startOnce(): Promise<void> {
     this.lastStartError = "";
+    this.loginUnclear = false;
     this.status = "starting";
     this.error = undefined;
     // Only Ringkeeper Connect's own tools, and Google's own servers (which ask before sending,
@@ -294,8 +314,13 @@ export class Upstream {
     } catch (err) {
       await client.close().catch(() => {});
       this.client = undefined;
-      // Any refusal from the vendor's sign-in service (expired, revoked, unknown app) means: sign in again.
-      if (err instanceof UnauthorizedError || err instanceof NeedsSignInError || (this.oauth && err instanceof OAuthError) || this.oauth?.needsSignIn) {
+      const said = await this.signInProblem(err);
+      if (said) {
+        this.status = said.status;
+        this.failedAt = Date.now();
+        this.error = said.error;
+        // Any refusal from the vendor's sign-in service (expired, revoked, unknown app) means: sign in again.
+      } else if (err instanceof UnauthorizedError || err instanceof NeedsSignInError || (this.oauth && err instanceof OAuthError) || this.oauth?.needsSignIn) {
         this.status = "needs_signin";
         this.error = this.signInMessage(true);
       } else {
@@ -307,6 +332,41 @@ export class Upstream {
       this.log({ ev: "upstream_error", client: this.owner.id, conn: this.conn.id, error: this.redact(String(err)).slice(0, 500) });
     } finally {
       this.onToolsChanged(this);
+    }
+  }
+
+  /**
+   * Why a web connection couldn't sign in, where the usual "sign in again" or "didn't accept the
+   * key" would be wrong: no key and no sign-in set, a client ID turned down, or a sign-in
+   * service that can't be used now. The words also reach AI apps, so they say where to go.
+   */
+  private async signInProblem(err: unknown): Promise<{ status: "error" | "needs_signin"; error: string } | undefined> {
+    const c = this.conn;
+    if (c.kind !== "remote") return undefined;
+    const who = `${c.name} for ${this.owner.name}`;
+    const where = `${this.owner.name} > ${c.name}`;
+    const unclear = () => {
+      this.loginUnclear = true;
+      return { status: "error" as const, error: signInUnclear(who) };
+    };
+    if (err instanceof LoginCheckError) return err.why === "unclear" ? unclear() : { status: "error", error: signInUnusable(who) };
+    if (this.oauth?.app?.fromService && (err instanceof InvalidClientError || err instanceof UnauthorizedClientError)) return { status: "error", error: clientIdRefused(who) };
+    const refused = err instanceof StreamableHTTPError && (err.code === 401 || err.code === 403);
+    if (!refused || Object.keys(c.headers ?? {}).length) return undefined;
+    if (c.oauth) {
+      return { status: "error", error: `${who} turned away the account that's signed in. Check with the service that this account is allowed to use it.` };
+    }
+    switch (await checkSignIn(c.url)) {
+      case "yes":
+        return { status: "needs_signin", error: this.signInMessage(false) };
+      case "known-only":
+        return { status: "error", error: `${who} needs a sign-in, but it ${ONLY_KNOWN}. If the service gave you a client ID, add it in Ringkeeper Connect with Edit under ${where}.` };
+      case "unusable":
+        return { status: "error", error: signInUnusable(who) };
+      case "unclear":
+        return unclear();
+      default:
+        return { status: "error", error: `${who} didn't let Ringkeeper Connect in, and it doesn't say how to sign in. Ask the service what it needs, then add that in Ringkeeper Connect with Edit under ${where}.` };
     }
   }
 
@@ -377,6 +437,12 @@ export class Upstream {
     this.busy++;
     try {
       return (await this.client.callTool({ name, arguments: args }, undefined, { timeout: CALL_TIMEOUT_MS })) as CallToolResult;
+    } catch (err) {
+      // The sign-in ran out mid-way and couldn't be renewed: say why. And never repeat a key a service echoed.
+      const problem = err instanceof LoginCheckError || err instanceof InvalidClientError || err instanceof UnauthorizedClientError ? await this.signInProblem(err) : undefined;
+      if (problem) throw new Error(problem.error);
+      if (err instanceof Error && this.redact(err.message) !== err.message) throw new Error(this.redact(err.message));
+      throw err;
     } finally {
       this.busy--;
       this.lastUsed = Date.now();

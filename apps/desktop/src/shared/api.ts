@@ -191,8 +191,9 @@ export const MICROSOFT_RETURN_ADDRESS = "http://127.0.0.1/callback";
 export const META_APPS = "https://developers.facebook.com/apps";
 /** Where a tool keeps when its pasted key stops working (the catalog's KEY_EXPIRES_SETTING). */
 export const KEY_EXPIRES_SETTING = "RINGKEEPER_KEY_EXPIRES";
-/** The https page Meta sends a sign-in back to, which hands it on to this computer (yushkin.us: public/ringkeeper-connect/oauth/callback). */
-export const META_RETURN_PAGE = "https://yushkin.us/ringkeeper-connect/oauth/callback";
+/** The https page a service sends a sign-in back to (Meta, HubSpot, Asana, and a client ID a service gave the user), which hands it on to this computer (yushkin.us: public/ringkeeper-connect/oauth/callback). */
+export const SIGN_IN_RETURN_PAGE = "https://yushkin.us/ringkeeper-connect/oauth/callback";
+export const META_RETURN_PAGE = SIGN_IN_RETURN_PAGE;
 /** HubSpot's page on making an MCP connector (its "app" for the HubSpot MCP server). */
 export const HUBSPOT_MCP_DOCS = "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server";
 /** Asana's developer console, where an "MCP app" is made. */
@@ -413,3 +414,5 @@ export type ApiMethod = Exclude<keyof RingkeeperApi, "onStateChanged" | "getStat
 
 /** In a sign-in error: the service only lets apps it approved sign in, so trying again can't help (same text as the gateway's NOT_APPROVED). */
 export const NOT_APPROVED = "only lets apps it has approved sign in";
+/** In a sign-in error: the service takes no new app, so trying again can't help but a client ID can (same text as the gateway's ONLY_KNOWN). */
+export const ONLY_KNOWN = "only lets in apps it already knows";

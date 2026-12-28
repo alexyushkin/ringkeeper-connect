@@ -10,8 +10,10 @@
 import http from "node:http";
 import { createHash, randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
-import { auth, discoverOAuthServerInfo, type OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
+import { auth, type OAuthClientProvider, type OAuthDiscoveryState } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
+import { OAuthError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
+import { LoginCheckError, acceptsAppIdPage, askForSignIn, checkSignIn, discoveryStateOf, findLogin, resourceHint, type Login } from "./login-service.js";
 
 export interface OAuthState {
   client?: OAuthClientInformationMixed;
@@ -56,6 +58,9 @@ export const RETURN_PAGE = "https://yushkin.us/ringkeeper-connect/oauth/callback
 /** Starts the message for a service that only lets apps it approved sign in: trying again can't help. */
 export const NOT_APPROVED = "only lets apps it has approved sign in";
 
+/** In the message for a service that lets no new app in and took none of ours: trying again can't help, a client ID can. */
+export const ONLY_KNOWN = "only lets in apps it already knows";
+
 /**
  * An app Ringkeeper Connect registered with a vendor in advance (Google,
  * Microsoft): for vendors that don't let apps register themselves. Its ID is
@@ -88,6 +93,31 @@ export interface RegisteredApp {
   longLivedExchange?: boolean;
   /** Asana: send no permissions at all (it refuses any it's sent, even the ones it lists). */
   noScope?: boolean;
+  /**
+   * The client ID (and secret, if any) a service gave the user for one connection, typed in
+   * under "The service gave me a client ID": messages then say to check it.
+   */
+  fromService?: boolean;
+}
+
+/** The app a connection signs in through when the service gave the user a client ID for it. */
+export function appFromService(clientId: string, clientSecret?: string): RegisteredApp {
+  return { id: "from-service", clientId, ...(clientSecret ? { clientSecret } : {}), returnPage: RETURN_PAGE, fromService: true };
+}
+
+/** Said when a service turned down the client ID it gave (or its secret, or the return address). */
+export function clientIdRefused(label: string): string {
+  return `${label} didn't accept the client ID. Check the client ID and the client secret under Edit, and check that the service has this return address for it: ${RETURN_PAGE}`;
+}
+
+/** Said when the sign-in service can't be asked right now: not the same as having no sign-in. */
+export function signInUnclear(label: string): string {
+  return `${label} needs a sign-in, but its sign-in service couldn't be checked just now. Try again in a few minutes.`;
+}
+
+/** Said when the service names a sign-in that's broken or not safe to use. */
+export function signInUnusable(label: string): string {
+  return `${label} needs a sign-in, but the service hasn't set it up in a way Ringkeeper Connect can use safely. Ask whoever runs the service to check it.`;
 }
 
 function appClient(app: RegisteredApp): OAuthClientInformationMixed {
@@ -113,8 +143,33 @@ export class StoredOAuthProvider implements OAuthClientProvider {
   constructor(
     private readonly store: OAuthStateStore,
     private readonly key: string,
-    private readonly app?: RegisteredApp,
+    readonly app?: RegisteredApp,
+    /** The connection's web address, to find its sign-in service when renewing. */
+    private readonly serverUrl?: string,
   ) {}
+
+  /** Where the server said its sign-in details are, from its last refusal. */
+  private hint?: URL;
+
+  /** The connection's fetch, keeping what a refusal says about where to sign in. */
+  readonly fetch: typeof fetch = async (input, init) => {
+    const res = await fetch(input, init);
+    if (res.status === 401) this.hint = resourceHint(res) ?? this.hint;
+    return res;
+  };
+
+  /**
+   * The sign-in service, found the same way as when signing in (login-service.ts), so a sign-in
+   * that worked once can also be renewed. Throws LoginCheckError when it can't be used now.
+   */
+  async discoveryState(): Promise<OAuthDiscoveryState | undefined> {
+    if (!this.serverUrl) return undefined;
+    const login = await findLogin(this.serverUrl, { hint: this.hint });
+    const signedInWith = (this.saved.tokens as { issuer?: string } | undefined)?.issuer;
+    // Only a guess while the server can't say which service it uses: never swap the saved one for it.
+    if (login.kind === "found" && login.guessed && signedInWith && signedInWith !== login.authorizationServerUrl) throw new LoginCheckError("unclear");
+    return usableLogin(login, this.app);
+  }
 
   private get saved(): OAuthState {
     return this.store.load(this.key) ?? {};
@@ -158,6 +213,18 @@ export class StoredOAuthProvider implements OAuthClientProvider {
   }
 }
 
+/** What the SDK needs of a sign-in service that was found; undefined leaves an older server, which names none, to the SDK. */
+function usableLogin(login: Login, app?: RegisteredApp): OAuthDiscoveryState | undefined {
+  if (login.kind === "unclear") throw new LoginCheckError("unclear");
+  // A client ID's secret only ever goes to a service the server named (or is itself).
+  if (login.kind === "none" ? login.named || app?.fromService : app?.fromService && !login.issuerMatches) throw new LoginCheckError("unusable");
+  if (login.kind === "none") return undefined;
+  // A secret is only sent the ways the service says it takes one.
+  const ways = login.metadata.token_endpoint_auth_methods_supported;
+  if (app?.fromService && app.clientSecret && ways && !ways.some((w) => ["client_secret_basic", "client_secret_post", "none"].includes(w))) throw new LoginCheckError("unusable");
+  return discoveryStateOf(login);
+}
+
 /** Desktop side: one interactive sign-in. */
 class InteractiveProvider implements OAuthClientProvider {
   verifier = "";
@@ -173,6 +240,8 @@ class InteractiveProvider implements OAuthClientProvider {
     readonly clientMetadataUrl?: string,
     /** Through an https page: this computer's port goes at the front of the state ("<port>.<random>"). */
     port?: string,
+    /** The sign-in service, already found and checked. */
+    private readonly login?: OAuthDiscoveryState,
   ) {
     const random = randomBytes(16).toString("base64url");
     this.expectedState = port ? `${port}.${random}` : random;
@@ -180,6 +249,9 @@ class InteractiveProvider implements OAuthClientProvider {
 
   get clientMetadata(): OAuthClientMetadata {
     return metadata(this.redirectUrl);
+  }
+  discoveryState(): OAuthDiscoveryState | undefined {
+    return this.login;
   }
   state(): string {
     return this.expectedState;
@@ -240,7 +312,7 @@ export interface SignInOptions {
  * page (RFC 8252 loopback redirect). `codeArrived` gets the code, or a
  * plain-language error (cancelled, out of date, too slow).
  */
-async function catchRedirect(label: string, expectedState: () => string | undefined, timeoutMs: number | undefined, signal?: AbortSignal) {
+async function catchRedirect(label: string, expectedState: () => string | undefined, timeoutMs: number | undefined, signal?: AbortSignal, app?: RegisteredApp) {
   let resolveCode!: (code: string) => void;
   let rejectCode!: (err: Error) => void;
   const codeArrived = new Promise<string>((res, rej) => {
@@ -260,7 +332,15 @@ async function catchRedirect(label: string, expectedState: () => string | undefi
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     if (error) {
       res.end(DONE_PAGE("Sign-in didn't finish", "You can close this tab and try again from Ringkeeper Connect."));
-      rejectCode(new SignInError(error === "access_denied" ? `Sign-in to ${opts.label} was cancelled.` : `${opts.label} didn't complete the sign-in (${error}). Try again.`));
+      rejectCode(
+        new SignInError(
+          error === "access_denied"
+            ? `Sign-in to ${opts.label} was cancelled.`
+            : app?.fromService && !/^(server_error|temporarily_unavailable|invalid_scope)$/.test(error)
+              ? clientIdRefused(label)
+              : `${opts.label} didn't complete the sign-in (${error}). Try again.`,
+        ),
+      );
     } else if (!code || state !== expectedState()) {
       res.end(DONE_PAGE("Sign-in didn't finish", "This sign-in link is out of date. Start again from Ringkeeper Connect."));
       rejectCode(new SignInError(`The sign-in to ${opts.label} came back incomplete. Try again.`));
@@ -271,7 +351,11 @@ async function catchRedirect(label: string, expectedState: () => string | undefi
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   const port = (server.address() as AddressInfo).port;
-  const timer = setTimeout(() => rejectCode(new SignInError(`Sign-in to ${label} took too long. Try again.`)), timeoutMs ?? 5 * 60_000);
+  // A client ID the service refuses is often only said on its own page, which never comes back here.
+  const tooLong = app?.fromService
+    ? `Sign-in to ${label} took too long. If the service's page showed an error, check the client ID under Edit, and check that the service has this return address for it: ${RETURN_PAGE}`
+    : `Sign-in to ${label} took too long. Try again.`;
+  const timer = setTimeout(() => rejectCode(new SignInError(tooLong)), timeoutMs ?? 5 * 60_000);
   signal?.addEventListener("abort", () => rejectCode(new SignInError(`Sign-in to ${label} was cancelled.`)));
   codeArrived.catch(() => {}); // handled by whoever awaits it
   return {
@@ -287,18 +371,21 @@ async function catchRedirect(label: string, expectedState: () => string | undefi
 
 /** Sign in once and save the result. Resolves when done; rejects with a plain-language SignInError. */
 export async function signIn(opts: SignInOptions): Promise<void> {
+  const { login, appIdPage } = await prepareSignIn(opts);
+  if (opts.signal?.aborted) throw new SignInError(`Sign-in to ${opts.label} was cancelled.`);
   let provider: InteractiveProvider | undefined;
-  const back = await catchRedirect(opts.label, () => provider?.expectedState, opts.timeoutMs, opts.signal);
+  const back = await catchRedirect(opts.label, () => provider?.expectedState, opts.timeoutMs, opts.signal, opts.app);
   const codeArrived = back.codeArrived;
   // Through the https page when the service wants an exact, fixed return address: an app-ID page
-  // lists it, and own apps (HubSpot, Asana) register it once.
-  const returnPage = opts.app?.returnPage ?? (opts.appIdPage ? RETURN_PAGE : undefined);
+  // lists it, and own apps (HubSpot, Asana) and client IDs from a service register it once.
+  const returnPage = opts.app?.returnPage ?? (appIdPage ? RETURN_PAGE : undefined);
   provider = new InteractiveProvider(
     returnPage ?? back.redirectUrl,
     (u) => opts.openBrowser(u.toString()),
     opts.app,
-    opts.appIdPage && !opts.app ? APP_ID_PAGE : undefined,
+    appIdPage && !opts.app ? APP_ID_PAGE : undefined,
     returnPage ? new URL(back.redirectUrl).port : undefined,
+    login,
   );
 
   try {
@@ -317,10 +404,41 @@ export async function signIn(opts: SignInOptions): Promise<void> {
     opts.store.save(opts.key, { client: provider.client, tokens: provider.tokensSaved, redirectUrl: provider.redirectUrl, obtainedAt: Date.now() });
   } catch (err) {
     if (err instanceof SignInError) throw err;
+    // Nothing the service answered goes in the message: it could repeat what it was sent.
+    if (opts.app?.fromService) throw new SignInError(err instanceof OAuthError && isRefusal(err) ? clientIdRefused(opts.label) : `${opts.label} didn't finish the sign-in. Try again.`);
     throw new SignInError(`Sign-in to ${opts.label} failed: ${err instanceof Error ? err.message : String(err)}. Try again.`);
   } finally {
     back.close();
   }
+}
+
+/** The service turned down the app itself (its ID, secret or return address), rather than failing for a moment. */
+function isRefusal(err: OAuthError): boolean {
+  return /^(invalid_client|unauthorized_client|invalid_grant|invalid_request)$/.test(err.errorCode);
+}
+
+/** Find the sign-in service and decide how to sign in, or say plainly why it can't work. */
+async function prepareSignIn(opts: SignInOptions): Promise<{ login?: OAuthDiscoveryState; appIdPage: boolean }> {
+  // The server's refusal says where its sign-in details are; without one, the standard addresses are tried.
+  const asked = await askForSignIn(opts.serverUrl, { fetchFn: opts.fetchFn });
+  const found = await findLogin(opts.serverUrl, { fetchFn: opts.fetchFn, hint: asked.hint });
+  let login: OAuthDiscoveryState | undefined;
+  try {
+    login = usableLogin(found, opts.app);
+  } catch (err) {
+    if (err instanceof LoginCheckError) throw new SignInError(err.why === "unclear" ? signInUnclear(opts.label) : signInUnusable(opts.label));
+    throw err;
+  }
+  if (found.kind !== "found") return { login, appIdPage: !!opts.appIdPage };
+  if (!found.s256) throw new SignInError(signInUnusable(opts.label));
+  const canRegister = !!found.metadata.registration_endpoint;
+  // A service that lets apps register keeps getting a registration, except the catalog's own exceptions.
+  const appIdPage = !opts.app && (!!opts.appIdPage || (!canRegister && acceptsAppIdPage(found.metadata)));
+  const pageWorks = appIdPage && found.metadata.client_id_metadata_document_supported === true;
+  if (!opts.app && !canRegister && !pageWorks) {
+    throw new SignInError(`${opts.label} needs a sign-in, but it ${ONLY_KNOWN}. If the service gave you a client ID, add it under Edit.`);
+  }
+  return { login, appIdPage };
 }
 
 /** The sign-in has to be done again (none saved, or the vendor withdrew it). */
@@ -447,14 +565,8 @@ export async function directAccessToken(
 /** Plain reason for a sign-in that failed before the browser part. Exported for tests. */
 export async function whySignInFailed(label: string, serverUrl: string, registered: boolean, fetchFn?: typeof fetch): Promise<string> {
   if (registered) return `${label}'s sign-in page couldn't be opened. Try again in a few minutes.`;
-  let offersRegistration = false;
-  try {
-    const base = fetchFn ?? fetch;
-    const timed: typeof fetch = (input, init) => base(input, { ...init, signal: AbortSignal.timeout(8000) });
-    offersRegistration = !!(await discoverOAuthServerInfo(serverUrl, { fetchFn: timed })).authorizationServerMetadata?.registration_endpoint;
-  } catch {
-    offersRegistration = false;
-  }
+  const found = await findLogin(serverUrl, { fetchFn });
+  const offersRegistration = found.kind === "found" && !!found.metadata.registration_endpoint;
   return offersRegistration
     ? // It lets apps register, but refused this one: some services allow only apps they approved (Meta).
       `${label} ${NOT_APPROVED}, and Ringkeeper Connect isn't one of them yet, so this sign-in can't work. Nothing was changed. Use "Request a tool" to tell us you need it.`
@@ -464,34 +576,17 @@ export async function whySignInFailed(label: string, serverUrl: string, register
 /**
  * Does this web address need a sign-in that Ringkeeper Connect can do by itself
  * (no key to make)? Only when the server refuses a call without one (401),
- * names its sign-in service (RFC 9728), and that service lets a new app
- * register (RFC 7591), the same as signIn() needs.
- * Never throws: anything unclear is "no". `fetchFn` is for tests.
+ * names its sign-in service (RFC 9728), and that service lets a new app in: it can
+ * register (RFC 7591) or use the app-ID page, the same as signIn() needs.
+ * "unclear" when it couldn't be asked just now: ask again later. Never throws.
  */
+export async function signInAnswer(serverUrl: string, opts: { timeoutMs?: number; fetchFn?: typeof fetch } = {}): Promise<"yes" | "no" | "unclear"> {
+  if (!URL.canParse(serverUrl) || new URL(serverUrl).protocol !== "https:") return "no";
+  const answer = await checkSignIn(serverUrl, opts);
+  return answer === "yes" || answer === "unclear" ? answer : "no";
+}
+
+/** signInAnswer as yes or no: anything unclear is "no". */
 export async function offersSignIn(serverUrl: string, opts: { timeoutMs?: number; fetchFn?: typeof fetch } = {}): Promise<boolean> {
-  let url: URL;
-  try {
-    url = new URL(serverUrl);
-  } catch {
-    return false;
-  }
-  if (url.protocol !== "https:") return false;
-  const base = opts.fetchFn ?? fetch;
-  const timeoutMs = opts.timeoutMs ?? 8000;
-  const fetchFn: typeof fetch = (input, init) => base(input, { ...init, signal: AbortSignal.timeout(timeoutMs) });
-  try {
-    // Only a server that refuses a call without sign-in: one that works without any key stays as it is.
-    const res = await fetchFn(url, {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "ringkeeper-connect", version: "1" } } }),
-    });
-    await res.body?.cancel().catch(() => {});
-    if (res.status !== 401) return false;
-    const hinted = /resource_metadata="([^"]+)"/i.exec(res.headers.get("www-authenticate") ?? "")?.[1];
-    const info = await discoverOAuthServerInfo(url, { fetchFn, ...(hinted ? { resourceMetadataUrl: new URL(hinted) } : {}) });
-    return !!info.resourceMetadata?.authorization_servers?.length && !!info.authorizationServerMetadata?.registration_endpoint;
-  } catch {
-    return false;
-  }
+  return (await signInAnswer(serverUrl, opts)) === "yes";
 }
