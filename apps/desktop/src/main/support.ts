@@ -2,6 +2,7 @@
 // its status, and its last few log lines), with keys, tokens and the client's name taken out.
 // The person sees all of it before copying or sending it.
 import fs from "node:fs";
+import type { ConnectionConfig } from "@ringkeeper/gateway";
 
 /** How many of a tool's log lines go in, newest last. */
 export const SUPPORT_LOG_LINES = 15;
@@ -45,6 +46,13 @@ export function toolLogLines(logPath: string, clientId: string, connectionId: st
     out.push({ t: String(e.t ?? ""), ev: String(e.ev ?? ""), ...(detail ? { text: detail } : {}) });
   }
   return out.slice(-max);
+}
+
+/** Every value a tool was given that must not show: its keys and settings, and a client secret. */
+export function savedValuesOf(conn: ConnectionConfig | undefined): string[] {
+  if (!conn) return [];
+  if (conn.kind !== "remote") return Object.values(conn.env ?? {});
+  return [...Object.values(conn.headers ?? {}), ...(conn.oauth?.clientSecret ? [conn.oauth.clientSecret] : [])];
 }
 
 /**

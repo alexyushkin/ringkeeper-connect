@@ -10,7 +10,8 @@ import { DEFAULT_DYNAMIC_HOSTS } from "../meta-tools.js";
 import { DEFAULT_GUARD, isActionChoice, isClientGuard, type ActionChoice, type ClientGuard } from "../guard.js";
 import { SecretStorageUnavailableError, type SecretStore } from "./secrets.js";
 import { NeverListError, cleanNeverList, isNeverList } from "../never.js";
-import { signInEndsAt, type OAuthState, type OAuthStateStore } from "../oauth.js";
+import { appFromService, signInEndsAt, type OAuthState, type OAuthStateStore, type RegisteredApp } from "../oauth.js";
+import { ownAppsService, useOwnAppsInstead } from "../own-app-hosts.js";
 import type { CopyClient, CopyConnection, CopyField, CopyPayload } from "./copy.js";
 
 // ---------- stored shapes ----------
@@ -57,6 +58,8 @@ export interface StoredRemoteConnection extends StoredBase {
   /** Sign in through Ringkeeper Connect's registered app with this vendor (Google, Microsoft), and these permissions. */
   oauthApp?: string;
   scope?: string;
+  /** The client ID the service gave the user, to sign in with instead of registering. Its secret is kept encrypted (signInSecretKey), not here. */
+  signInId?: string;
   headers: Record<string, StoredValue>;
 }
 export type StoredConnection = StoredLocalConnection | StoredRemoteConnection;
@@ -297,7 +300,20 @@ export interface FieldInput {
 
 export type ConnectionInput =
   | { kind: "local"; name: string; command: string; args: string[]; auth?: "oauth"; oauthApp?: string; scope?: string; fields: FieldInput[] }
-  | { kind: "remote"; name: string; url: string; transport?: "sse"; auth?: "oauth"; oauthApp?: string; scope?: string; fields: FieldInput[] };
+  | {
+      kind: "remote";
+      name: string;
+      url: string;
+      transport?: "sse";
+      auth?: "oauth";
+      oauthApp?: string;
+      scope?: string;
+      /** The client ID the service gave the user. On update: left out keeps what's saved, "" removes it. */
+      signInId?: string;
+      /** Its secret, if it has one. On update: left out keeps what's saved, "" removes it. */
+      signInSecret?: string;
+      fields: FieldInput[];
+    };
 
 /** Secret values are never included; `isSet` says whether one is saved. */
 export interface FieldView {
@@ -340,6 +356,9 @@ export type ConnectionView =
       auth?: "oauth";
       oauthApp?: string;
       scope?: string;
+      /** The client ID the service gave the user, and whether its secret is saved (never the secret). */
+      signInId?: string;
+      signInSecretSet?: boolean;
       /** For OAuth connections: a sign-in is saved. */
       signedIn?: boolean;
       fields: FieldView[];
@@ -386,6 +405,13 @@ function appOf(c: { oauthApp?: string; scope?: string } | { kind: string }): { o
 export function oauthKey(clientId: string, connectionId: string): string {
   return `${clientId}/${connectionId}/~oauth`;
 }
+
+/** Where the secret of a client ID the service gave the user is kept. Deleted with the connection. */
+export function signInSecretKey(clientId: string, connectionId: string): string {
+  return `${clientId}/${connectionId}/~client-secret`;
+}
+
+const sameSite = (a: string, b: string) => URL.canParse(a) && URL.canParse(b) && new URL(a).origin === new URL(b).origin;
 
 /** OAuth sign-ins stored encrypted, next to the keys. */
 export function secretOAuthStore(secrets: SecretStore): OAuthStateStore {
@@ -733,9 +759,12 @@ export class ClientStore {
     return this.data.everyClient ? [...this.data.clients, this.data.everyClient] : this.data.clients;
   }
 
+  private ownerIdOf(conn: StoredConnection): string {
+    return this.owners().find((c) => c.connections.includes(conn))?.id ?? "";
+  }
+
   private oauthKeyFor(conn: StoredConnection): string {
-    const owner = this.owners().find((c) => c.connections.includes(conn));
-    return oauthKey(owner?.id ?? "", conn.id);
+    return oauthKey(this.ownerIdOf(conn), conn.id);
   }
 
   /** When a connection's saved sign-in ends, where that's known (see signInEndsAt). Never fails a view. */
@@ -783,12 +812,19 @@ export class ClientStore {
           ...(conn.transport ? { transport: conn.transport } : {}),
           ...(conn.auth ? { auth: conn.auth, signedIn: this.secrets.has(this.oauthKeyFor(conn)) } : {}),
           ...appOf(conn),
+          ...(conn.signInId ? { signInId: conn.signInId, signInSecretSet: this.secrets.has(signInSecretKey(this.ownerIdOf(conn), conn.id)) } : {}),
           fields,
           missingKeys,
           ...kept(conn),
           ...this.signInEnds(conn),
           ...this.outside(conn),
         };
+  }
+
+  /** The app a connection signs in through, when the service gave the user a client ID for it. For the app's own use: it holds the secret. */
+  signInApp(clientId: string, connId: string): RegisteredApp | undefined {
+    const conn = this.connection(this.client(clientId), connId);
+    return conn.kind === "remote" && conn.signInId ? appFromService(conn.signInId, this.secrets.get(signInSecretKey(clientId, connId))) : undefined;
   }
 
   /**
@@ -883,10 +919,16 @@ export class ClientStore {
       ...chosen,
       ...(copiedFrom ? { off: true } : {}),
     };
+    const signInSecret = conn.kind === "remote" && conn.signInId ? this.secrets.get(signInSecretKey(ownerId, conn.id)) : undefined;
     const oauth =
       conn.auth === "oauth"
         ? {
-            oauth: { key: oauthKey(ownerId, conn.id), ...(conn.oauthApp ? { app: conn.oauthApp } : {}), ...(conn.scope ? { scope: conn.scope } : {}) },
+            oauth: {
+              key: oauthKey(ownerId, conn.id),
+              ...(conn.oauthApp ? { app: conn.oauthApp } : {}),
+              ...(conn.scope ? { scope: conn.scope } : {}),
+              ...(conn.kind === "remote" && conn.signInId ? { clientId: conn.signInId, ...(signInSecret ? { clientSecret: signInSecret } : {}) } : {}),
+            },
             needsSignIn: !this.secrets.has(oauthKey(ownerId, conn.id)),
           }
         : {};
@@ -1072,6 +1114,11 @@ export class ClientStore {
       if (url.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
         throw new StoreError("Use a web address that starts with https:// so your keys are sent securely.");
       }
+      const signInId = input.signInId?.trim();
+      const ownApps = signInId ? ownAppsService(url.href) : undefined;
+      if (ownApps) throw new StoreError(useOwnAppsInstead(ownApps));
+      if (signInId && (/\s/.test(signInId) || signInId.length > 2000)) throw new StoreError("That client ID doesn't look right. Copy it again from the service, without spaces.");
+      if (input.signInSecret?.trim() && signInId === "") throw new StoreError("Fill in the client ID too. The client secret only works together with it.");
     }
     const seen = new Set<string>();
     for (const f of input.fields) {
@@ -1121,9 +1168,29 @@ export class ClientStore {
       input.kind === "local"
         ? { kind: "local", id, name, command: input.command.trim(), args: input.args, env: fields, ...(input.auth ? { auth: input.auth } : {}), ...appOf(input) }
         : { kind: "remote", id, name, url: input.url.trim(), ...(input.transport ? { transport: input.transport } : {}), ...(input.auth ? { auth: input.auth } : {}), ...appOf(input), headers: fields };
+    if (input.kind === "remote" && conn.kind === "remote") this.setSignInId(clientId, conn, input);
     client.connections.push(conn);
     this.commit();
     return this.viewConnection(conn);
+  }
+
+  /**
+   * The client ID the service gave the user, and its secret. With one, the connection signs in.
+   * A saved secret stays only with the client ID and site it was given for.
+   */
+  private setSignInId(clientId: string, conn: StoredRemoteConnection, input: { signInId?: string; signInSecret?: string }, prev?: StoredConnection): void {
+    const before = prev?.kind === "remote" ? prev : undefined;
+    const id = input.signInId === undefined ? before?.signInId : input.signInId.trim();
+    const key = signInSecretKey(clientId, conn.id);
+    if (!id) {
+      this.secrets.delete(key);
+      return;
+    }
+    conn.signInId = id;
+    conn.auth = "oauth";
+    const secret = input.signInSecret?.trim();
+    if (secret) this.secrets.set(key, secret);
+    else if (secret === "" || before?.signInId !== id || !sameSite(before.url, conn.url)) this.secrets.delete(key);
   }
 
   updateConnection(clientId: string, connId: string, input: ConnectionInput): ConnectionView {
@@ -1157,11 +1224,13 @@ export class ClientStore {
             ...appOf(input.oauthApp || input.auth !== "oauth" || prev.kind !== "remote" || input.url.trim() !== prev.url ? input : prev),
             headers: fields,
           };
-    // A sign-in belongs to one address; a new address (or no more sign-in) needs a new one.
+    if (input.kind === "remote" && conn.kind === "remote") this.setSignInId(clientId, conn, input, prev);
+    else this.secrets.delete(signInSecretKey(clientId, connId));
+    // A sign-in belongs to one address and one client ID; a new one (or no more sign-in) needs a new sign-in.
     // (A program signed in through a registered app: new permissions need a new sign-in too;
     // fewer keep it, as the account already allowed them.)
     if (
-      (prev.kind === "remote" && (conn.kind !== "remote" || conn.url !== prev.url || conn.auth !== prev.auth)) ||
+      (prev.kind === "remote" && (conn.kind !== "remote" || conn.url !== prev.url || conn.auth !== prev.auth || conn.signInId !== prev.signInId)) ||
       (prev.kind === "local" && prev.auth === "oauth" && (conn.kind !== "local" || conn.auth !== prev.auth || conn.oauthApp !== prev.oauthApp || !within(conn.scope, prev.scope)))
     ) {
       this.secrets.delete(oauthKey(clientId, connId));
@@ -1217,7 +1286,7 @@ export class ClientStore {
     const input: ConnectionInput =
       src.kind === "local"
         ? { kind: "local", name, command: src.command, args: [...src.args], ...(src.auth ? { auth: src.auth } : {}), ...appOf(src), fields }
-        : { kind: "remote", name, url: src.url, ...(src.transport ? { transport: src.transport } : {}), ...(src.auth ? { auth: src.auth } : {}), ...appOf(src), fields };
+        : { kind: "remote", name, url: src.url, ...(src.transport ? { transport: src.transport } : {}), ...(src.auth ? { auth: src.auth } : {}), ...appOf(src), ...(src.signInId ? { signInId: src.signInId } : {}), fields };
     const added = this.addConnection(to.id, input);
     // The same actions are offered for the copy (it's the same kind of tool), and it starts on.
     if (src.actions) this.setConnectionActions(to.id, added.id, src.actions);
@@ -1322,6 +1391,8 @@ export class ClientStore {
     }
     const signIn = this.secrets.get(oauthKey(from.id, src.id));
     if (signIn !== undefined) this.secrets.set(oauthKey(to.id, id), signIn);
+    const signInSecret = this.secrets.get(signInSecretKey(from.id, src.id));
+    if (signInSecret !== undefined) this.secrets.set(signInSecretKey(to.id, id), signInSecret);
     const moved: StoredConnection = src.kind === "local" ? { ...src, id, env: fields } : { ...src, id, headers: fields };
     if (src.never) moved.never = [...src.never];
     to.connections.push(moved);
@@ -1339,6 +1410,7 @@ export class ClientStore {
       const fields: Record<string, CopyField> = {};
       for (const [n, v] of Object.entries(fieldsOf(c))) fields[n] = "value" in v ? { value: v.value } : { secret: this.secrets.get(v.secret) ?? null };
       const signIn = c.auth === "oauth" ? this.secrets.get(oauthKey(ownerId, c.id)) : undefined;
+      const signInSecret = c.kind === "remote" && c.signInId ? this.secrets.get(signInSecretKey(ownerId, c.id)) : undefined;
       const base = {
         id: c.id,
         name: c.name,
@@ -1347,6 +1419,7 @@ export class ClientStore {
         ...appOf(c),
         ...kept(c),
         ...(signIn !== undefined ? { signIn } : {}),
+        ...(c.kind === "remote" && c.signInId ? { signInId: c.signInId, ...(signInSecret !== undefined ? { signInSecret } : {}) } : {}),
       };
       return c.kind === "local"
         ? { ...base, kind: "local", command: c.command, args: [...c.args] }
@@ -1420,6 +1493,8 @@ export class ClientStore {
         }
       }
       if (c.signIn !== undefined && c.auth === "oauth") this.secrets.set(oauthKey(owner.id, id), c.signIn);
+      const signInId = c.kind === "remote" && c.auth === "oauth" ? c.signInId : undefined;
+      if (signInId && c.signInSecret !== undefined) this.secrets.set(signInSecretKey(owner.id, id), c.signInSecret);
       const base = {
         id,
         name: c.name,
@@ -1433,7 +1508,7 @@ export class ClientStore {
       };
       return c.kind === "local"
         ? { ...base, kind: "local", command: c.command, args: [...c.args], env: fields }
-        : { ...base, kind: "remote", url: c.url, ...(c.transport ? { transport: c.transport } : {}), headers: fields };
+        : { ...base, kind: "remote", url: c.url, ...(c.transport ? { transport: c.transport } : {}), ...(signInId ? { signInId } : {}), headers: fields };
     };
 
     const ids = new Set(this.data.clients.map((c) => c.id));

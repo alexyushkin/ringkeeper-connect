@@ -4,6 +4,26 @@ What's new in each version of Ringkeeper Connect, in plain words. A release's pa
 shows its section under "What's new". Versions before 0.2.0-beta.16 are described on their
 [release pages](https://github.com/alexyushkin/ringkeeper-connect/releases).
 
+## Next
+
+- **Sign in shows for more tools added by web address.** Some services answer the first question
+  about their sign-in with a web page, and Ringkeeper Connect stopped looking there. It now tries
+  the other usual places too, both when you sign in and when it renews a sign-in later. It also
+  signs in to services that recognize an app by its web page instead of letting it register.
+- **A short outage no longer hides Sign in.** If a service can't be checked just now, Ringkeeper
+  Connect says so and looks again by itself, without a restart.
+- **The service gave me a client ID.** Some services only let in apps they already know. If one
+  gives you a client ID, fill it in under this new section, in "Something else" or with Edit on
+  the tool, and sign in. The return address to give the service is there, with a Copy button.
+  The client secret, if there is one, is kept encrypted, is never shown again, and isn't copied
+  to another client.
+- **Honest messages.** A tool with no key no longer says "didn't accept the key". It says that it
+  needs a sign-in, that it only lets in apps it already knows, or that its sign-in couldn't be
+  checked just now, and what to do.
+- Saving a tool with Edit (a new name, say) no longer drops its sign-in.
+- A new sign-in now needs the service's details to be its own and to include today's usual
+  protection. If they don't, Ringkeeper Connect says so instead of signing in.
+
 ## 0.2.30
 
 - When an AI app searches a client's tools, the list now also says whether each action only looks

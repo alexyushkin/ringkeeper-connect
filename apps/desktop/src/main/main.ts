@@ -43,7 +43,7 @@ import { IPC, type ApiMethod, type AppState, type HostView, type Result } from "
 import { AppsError, AppsService, bridgeLaunch, bundledRuntimes } from "./apps.js";
 import { bridgeHome } from "./bridge-copy.js";
 import { CatalogActionError, CatalogActions, FEEDBACK_EMAIL, feedbackMailto } from "./catalog.js";
-import { supportDetails, toolLogLines } from "./support.js";
+import { savedValuesOf, supportDetails, toolLogLines } from "./support.js";
 import { serviceOf } from "./help.js";
 import { catalog } from "@ringkeeper/catalog";
 import { Updates } from "./updates.js";
@@ -740,19 +740,18 @@ function supportText(clientId: string, connId: string): string {
   const how = conn.kind === "remote" ? `web address on ${host}${conn.transport === "sse" ? " (older kind)" : ""}` : `program on this computer: ${at([conn.command, ...conn.args].join(" "))}`;
   const signIn =
     conn.auth === "oauth"
-      ? `${conn.signedIn ? "signed in" : "not signed in"}${conn.oauthApp ? (conn.oauthApp.includes(":") ? ", through their own app" : ", through Ringkeeper Connect's app") : ""}${conn.signInEndsAt ? `, ends ${new Date(conn.signInEndsAt).toISOString().slice(0, 10)}` : ""}`
+      ? `${conn.signedIn ? "signed in" : "not signed in"}${conn.oauthApp ? (conn.oauthApp.includes(":") ? ", through their own app" : ", through Ringkeeper Connect's app") : ""}${conn.kind === "remote" && conn.signInId ? `, with a client ID from the service${conn.signInSecretSet ? " and its secret" : ""}` : ""}${conn.signInEndsAt ? `, ends ${new Date(conn.signInEndsAt).toISOString().slice(0, 10)}` : ""}`
       : undefined;
   // The tool's own saved values, to be sure none shows (the log already leaves them out).
   const config = clientId === EVERY_CLIENT_ID ? store.toGatewayConfig().everyClient : store.toGatewayConfig().clients.find((c) => c.id === clientId)?.connections;
   const running = config?.find((c) => c.id === connId);
-  const secrets = running ? Object.values(running.kind === "remote" ? (running.headers ?? {}) : (running.env ?? {})) : [];
   return supportDetails({
     version: app.getVersion(),
     system: systemText(),
     clientName: clientId === EVERY_CLIENT_ID ? "" : client.name,
     tool: { name: conn.name, service: serviceOf(conn, catalog.services)?.name, how, status, keys, ...(signIn ? { signIn } : {}) },
     lines: toolLogLines(files.log, clientId, connId).map((l) => ({ ...l, ...(l.text ? { text: at(l.text) } : {}) })),
-    secrets,
+    secrets: savedValuesOf(running),
   });
 }
 

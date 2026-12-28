@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { hasWorkspaceTicks, switchNote, usageLine } from "./google-text";
 import { GoogleSwitchDialog } from "./GoogleSwitch";
-import { OwnApps } from "./OwnApps";
+import { Copyable, OwnApps } from "./OwnApps";
+import { ownAppsService, useOwnAppsInstead } from "@ringkeeper/gateway/own-app-hosts";
+import { connectionInput, secretStillSaved, type FieldRow } from "./connection-form";
 import logo from "./assets/logo.png";
 import { AppsSection, FoundBanner, Setup } from "./Setup";
 import { AddFromCatalog, SignIn } from "./Catalog";
@@ -17,7 +19,7 @@ import { clientGroups, copiedNote, needsAttention, type Attention } from "./clie
 import { MoveComputerDialog, SendToRingkeeperDialog } from "./MoveComputer";
 import { SupportDialog } from "./SupportDialog";
 import { signInEndWarning } from "../shared/key-expiry";
-import { EVERY_CLIENT_ID, SOCIAL_SERVICE, updateStatusText, type AppState, type CatalogService, type ClientView, type ConnectionInput, type ConnectionView, type HostView, type RingkeeperApi, type Result } from "../shared/api";
+import { EVERY_CLIENT_ID, SIGN_IN_RETURN_PAGE, SOCIAL_SERVICE, updateStatusText, type AppState, type CatalogService, type ClientView, type ConnectionView, type HostView, type RingkeeperApi, type Result } from "../shared/api";
 
 declare global {
   interface Window {
@@ -666,8 +668,8 @@ function ClientPanel(props: {
                       Check settings
                     </button>
                   ) : (
-                    conn.auth === "oauth" &&
-                    (s?.status === "needs_signin" || !conn.signedIn || !!ending) && (
+                    // A web tool with no key whose server wants a sign-in gets the button too.
+                    (conn.auth === "oauth" ? s?.status === "needs_signin" || !conn.signedIn || !!ending : conn.kind === "remote" && s?.status === "needs_signin") && (
                       <button className="primary" onClick={() => props.onSignIn(conn)}>
                         Sign in
                       </button>
@@ -1051,16 +1053,6 @@ function Confirm(props: { title: string; body: string; confirm: string; danger?:
   );
 }
 
-interface FieldRow {
-  name: string;
-  value: string;
-  secret: boolean;
-  /** A saved secret we don't show; empty value means "keep it". */
-  saved: boolean;
-  /** The user ticked or unticked "Keep secret" themselves; stop guessing. */
-  chosen: boolean;
-}
-
 /** Edit one of Ringkeeper Connect's own tools: its name, what the AI may do, and (shown) the app it signs in through. */
 function BuiltInDialog(props: { client: ClientView; conn: ConnectionView; onClose: () => void; run: Run }) {
   const { client, conn } = props;
@@ -1214,16 +1206,17 @@ function ConnectionDialog(props: {
     conn?.fields.map((f) => ({ name: f.name, value: f.value ?? "", secret: f.secret, saved: f.secret && f.isSet, chosen: true })) ?? [],
   );
 
+  const saved = conn?.kind === "remote" ? conn : undefined;
+  const [signInId, setSignInId] = useState(saved?.signInId ?? "");
+  const [signInSecret, setSignInSecret] = useState("");
+  const [forgetSecret, setForgetSecret] = useState(false);
+  const secretSaved = secretStillSaved({ url, signInId, forgetSecret }, conn);
+  const ownApps = ownAppsService(url);
+
   const update = (i: number, patch: Partial<FieldRow>) => setRows((r) => r.map((row, j) => (j === i ? { ...row, ...patch } : row)));
 
   async function save() {
-    const fields = rows
-      .filter((r) => r.name.trim())
-      .map((r) => ({ name: r.name.trim(), secret: r.secret, value: r.secret && r.saved && r.value === "" ? undefined : r.value }));
-    const input: ConnectionInput =
-      kind === "remote"
-        ? { kind, name, url, fields }
-        : { kind, name, command, args: args.split("\n").map((a) => a.trim()).filter(Boolean), fields };
+    const input = connectionInput({ kind, name, url, command, args, rows, signInId, signInSecret, forgetSecret }, conn);
     const done = await props.run(conn ? api.updateConnection(client.id, conn.id, input) : api.addConnection(client.id, input));
     if (done) props.onClose();
   }
@@ -1281,7 +1274,13 @@ function ConnectionDialog(props: {
             + Add
           </button>
         </div>
-        {rows.length === 0 && <p className="muted small">Most services need at least one key. Add it here using {client.name}'s own account.</p>}
+        {rows.length === 0 && (
+          <p className="muted small">
+            {kind === "remote"
+              ? `If the service gave you a key, add it here using ${client.name}'s own account. If it wants a sign-in instead, leave this empty: Sign in shows next to the tool once it's added.`
+              : `Most services need at least one key. Add it here using ${client.name}'s own account.`}
+          </p>
+        )}
         {rows.map((row, i) => (
           <div className="field-row" key={i}>
             <input
@@ -1305,6 +1304,44 @@ function ConnectionDialog(props: {
             </button>
           </div>
         ))}
+
+        {kind === "remote" && !saved?.oauthApp && (
+          <details className="own-app-steps" open={!!saved?.signInId}>
+            <summary>The service gave me a client ID</summary>
+            {ownApps ? (
+              <p className="small">{useOwnAppsInstead(ownApps)}</p>
+            ) : (
+              <>
+                <p className="muted small">
+                  Only for a service that lets in just the apps it already knows. Ask the service for a client ID, and give it this return address:
+                </p>
+                <p className="small">
+                  <Copyable text={SIGN_IN_RETURN_PAGE} />
+                </p>
+                <label className="field">
+                  <span>Client ID</span>
+                  <input value={signInId} autoComplete="off" spellCheck={false} onChange={(e) => setSignInId(e.target.value)} />
+                </label>
+                <label className="field">
+                  <span>Client secret (only if the service gave you one)</span>
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={signInSecret}
+                    placeholder={secretSaved ? "Saved. Type to replace" : ""}
+                    onChange={(e) => setSignInSecret(e.target.value)}
+                  />
+                </label>
+                {secretSaved && !signInSecret && (
+                  <button type="button" className="link small left" onClick={() => setForgetSecret(true)}>
+                    Remove the saved secret
+                  </button>
+                )}
+                <p className="muted small">Then sign in with {client.name}'s account. A new client ID or web address needs a new sign-in.</p>
+              </>
+            )}
+          </details>
+        )}
 
         <div className="modal-actions">
           <button type="button" onClick={props.onClose}>
@@ -1351,6 +1388,12 @@ function CopyDialog(props: {
             ))}
           </select>
         </label>
+        {props.conn.kind === "remote" && props.conn.auth === "oauth" && (
+          <p className="small">
+            The sign-in isn't copied: sign in with {to?.name ?? "the other client"}'s own account afterwards.
+            {props.conn.signInId ? ` The client ID is copied${props.conn.signInSecretSet ? ", its secret isn't: add it with Edit" : ""}.` : ""}
+          </p>
+        )}
         {secretFields.length > 0 && (
           <>
             <p className="small">

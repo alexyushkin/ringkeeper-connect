@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { EVERY_CLIENT_ID, NOT_APPROVED, VENDOR_LABEL, type CatalogService, type ClientView, type OwnAppVendor, type Result } from "../shared/api";
+import { EVERY_CLIENT_ID, NOT_APPROVED, ONLY_KNOWN, VENDOR_LABEL, type CatalogService, type ClientView, type OwnAppVendor, type Result } from "../shared/api";
 import { pickerGroups } from "./tool-order";
 import { OwnApps } from "./OwnApps";
 import { KeyTest } from "./KeyTest";
@@ -437,7 +437,7 @@ export function SignIn(props: { client: ClientView; connectionId: string; name: 
   const [copied, setCopied] = useState(false);
   // Why sign-in failed, shown here (not as a banner behind this window).
   const [failed, setFailed] = useState<string | null>(null);
-  const canRetry = !failed?.includes(NOT_APPROVED);
+  const canRetry = !failed?.includes(NOT_APPROVED) && !failed?.includes(ONLY_KNOWN);
 
   async function start() {
     setFailed(null);

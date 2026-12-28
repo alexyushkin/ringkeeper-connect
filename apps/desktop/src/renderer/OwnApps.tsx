@@ -342,7 +342,7 @@ function Scopes(props: { scopes: string[] }) {
   );
 }
 
-function Copyable(props: { text: string }) {
+export function Copyable(props: { text: string }) {
   return (
     <>
       <code>{props.text}</code>{" "}

@@ -9,6 +9,8 @@ export * from "./store/client-store.js";
 export * from "./store/copy.js";
 export * from "./store/handover.js";
 export * from "./oauth.js";
+export * from "./login-service.js";
+export * from "./own-app-hosts.js";
 export * from "./runtimes.js";
 export * from "./app-only.js";
 export * from "./guard.js";
